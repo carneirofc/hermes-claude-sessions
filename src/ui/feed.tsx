@@ -1,10 +1,11 @@
-/** What a session said and did. Transcript text is only ever rendered as plain text. */
+/** What a session said and did. Transcript text only ever becomes text, never HTML. */
 import { Button, useQuery } from '@hermes/plugin-sdk'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { backend, errorText, type FeedEvent, ID } from '../backend.ts'
 import { addNewest, addOlder, EMPTY, FILTERS, type Filter, matches, toolCall } from '../feed.ts'
 import { clock, toolName, toolServer } from '../format.ts'
 import { Chips } from './bits.tsx'
+import { Markdown } from './markdown.tsx'
 
 const KIND_LABELS = {
   text: 'Claude',
@@ -67,6 +68,11 @@ function Entry({ sessionId, event }: { sessionId: string; event: FeedEvent }) {
             </div>
             {open && full && <div className="cs-text cs-input">{toolInput(event, full.text)}</div>}
           </>
+        ) : kind === 'text' ? (
+          <Markdown
+            className={`cs-text${expandable && !open ? ' cs-clamp' : ''}`}
+            text={open && full ? full.text : event.text}
+          />
         ) : (
           <div className={`cs-text${open ? '' : ' cs-clamp'}`}>{open && full ? full.text : event.text}</div>
         )}

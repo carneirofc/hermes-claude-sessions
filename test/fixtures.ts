@@ -180,18 +180,26 @@ export const DETAIL: Detail = {
   ],
 }
 
-const LONG = `The parser assumes every day has two high and two low waters. Around neap tides that is not true, so it shifts the remaining rows up by one.
+const LONG = `## Why the rows shift
+
+The parser assumes **every** day has two high and two low waters. Around neap tides that is not true, so \`parse_row\` shifts the remaining rows up by one.
 
 I'll change it to read the time column first and match heights by position:
 
 1. Split each row on the column rulers, not on whitespace.
-2. Treat an empty cell as missing instead of skipping it.
-3. Keep the day even when only three waters are listed.
-4. Raise an error naming the line when a height has no time.
+2. Treat an empty cell as *missing* instead of skipping it:
+   \`\`\`python
+   height = float(cell) if cell.strip() else None
+   \`\`\`
+3. Raise an error naming the line when a height has no time.
 
-The existing tests cover the common case only, so I'm adding three tables: one with a missing low water, one with a missing high water, and one where the day rolls over at midnight.
+| Table | Waters | Before | After |
+|---|---|---|---|
+| \`spring.txt\` | 4 | right | right |
+| \`neap.txt\` | 3 | shifted | right |
 
-After that I'll run the whole suite and compare the output with last year's printed table.`
+- The existing tests cover the common case only.
+- After that I'll run the whole suite and compare the output with [last year's table](https://example.test/tides).`
 
 const event = (n: number, minutes: number, kind: FeedEvent['kind'], text: string, more = false): FeedEvent => ({
   id: `e${n}`,
@@ -209,7 +217,7 @@ export const EVENTS: FeedEvent[] = [
   event(4, 12, 'tool', 'Bash  Run the parser tests', true),
   event(5, 9, 'text', LONG),
   event(6, 6, 'note', 'Please keep the old column names in the output.'),
-  event(7, 6, 'text', 'Understood, the column names stay as they are.'),
+  event(7, 6, 'text', 'Understood: `time`, `height` and `kind` stay **as they are**.'),
   event(8, 3, 'tool', 'Write  /work/harbour-tools/tests/test_neap_tides.py', true),
   { ...event(9, 2, 'tool', '', true), tool: 'mcp__almanac__update_plan', summary: 'Check against the almanac' },
   event(10, 1, 'tool', 'Edit  /work/harbour-tools/src/parse_tides.py', true),

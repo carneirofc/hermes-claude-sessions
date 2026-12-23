@@ -90,6 +90,10 @@ const covered = (p: Page): Promise<string[]> =>
     return [...found]
   })
 
+const showAll = async (p: Page) => {
+  await open('tide-table')(p)
+  await first(p, 'Show all').click()
+}
 const settings = (p: Page) => p.getByRole('button', { name: 'Settings', exact: true }).click()
 
 interface Shot {
@@ -139,6 +143,8 @@ const SHOTS: Shot[] = [
       await p.getByRole('button', { name: 'Input' }).last().click()
     },
   },
+  { name: 'markdown', height: 1300, steps: showAll },
+  { name: 'markdown-wide', width: 1150, height: 1300, steps: showAll },
   { name: 'finished', steps: open('seed-catalogue') },
   { name: 'broadcast', steps: select },
   {

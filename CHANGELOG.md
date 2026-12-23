@@ -6,6 +6,8 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 
 ### Added
 
+- Claude's text in the feed is drawn as Markdown: headings, emphasis, code, lists and tables. Links are shown as text with
+  their address, and images are never loaded.
 - A session that waits on a question shows the question on its card, and the options in the detail view. A plan that waits
   for approval is shown too. Both are only to read: you answer in the session itself.
 

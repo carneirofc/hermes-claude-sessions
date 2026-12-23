@@ -295,6 +295,39 @@ test('a tool row shows the short name, with the full one on hover', async () => 
   assert.equal(row?.querySelector('.cs-input')?.textContent, input)
 })
 
+test("Claude's text is drawn as Markdown; what others wrote stays as it is", async () => {
+  const text = '**bold** and `code`'
+  const long = `# Report\n\n${'- a point\n'.repeat(20)}`
+  const kinds = ['text', 'prompt', 'note', 'error'] as const
+  const events = kinds.map((kind, i) => ({ id: kind, at: null, kind, text, ref: `${i}.0` }))
+  await start({
+    '/entry': { text: `${long}**the end**`, truncated: false },
+    '/events': {
+      events: [...events, { id: 'l', at: null, kind: 'text', text: long, more: true, ref: '9.0' }],
+      older: null,
+    },
+  })
+  await open('tide-table-parser')
+  const entries = all('.cs-entry')
+  assert.equal(entries[0]?.querySelector('.cs-md')?.textContent, 'bold and code')
+  assert.equal(entries[0]?.querySelectorAll('strong, code').length, 2)
+  for (const entry of entries.slice(1, 4)) assert.equal(entry.querySelector('.cs-text')?.textContent, text)
+  // Nothing is cut without a way to see the rest.
+  assert.deepEqual(
+    [entries[0], entries[4]].map((e) => [
+      Boolean(e?.querySelector('.cs-clamp')),
+      Boolean(e?.querySelector('.cs-more')),
+    ]),
+    [
+      [false, false],
+      [true, true],
+    ],
+  )
+  await click('Show all')
+  assert.equal(entries[4]?.querySelector('.cs-clamp'), null)
+  assert.equal(entries[4]?.querySelector('strong')?.textContent, 'the end')
+})
+
 test('transcript text is never HTML', async () => {
   const evil = '<img src=x onerror=alert(1)><script>alert(2)</script>'
   await start({

@@ -126,7 +126,8 @@ Your changes to a character stay in the pane's own storage. The real session nam
 Everything stays on your machine. The plugin makes no network requests of its own, and the pane only talks to your
 Hermes backend. If that backend is reachable from elsewhere, whoever can sign in to it can read your sessions too.
 
-- Transcripts are only read, never written, and always shown as plain text.
+- Transcripts are only read, never written. Claude's Markdown is drawn by the pane itself, as text only: no HTML, no images
+  and no links to click.
 - Messages only go to the inbox socket that the session registered, and only if your user owns it.
 - Session IDs are validated before they are used in a path, and every read has a size limit.
 

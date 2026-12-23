@@ -607,6 +607,99 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 8;
 }
+/* Markdown. Blocks can't be clamped by counting lines, so a long entry is cut by height and fades out. */
+.cs-md.cs-clamp {
+  display: block;
+  max-height: 11.5em;
+  mask-image: linear-gradient(#000 calc(100% - 2.2em), transparent);
+}
+.cs-md > * + *,
+.cs-md li > :is(p, pre, .cs-table) {
+  margin-top: 7px;
+}
+.cs-root .cs-md :is(h3, h4) {
+  font-size: 13px;
+  font-weight: 650;
+}
+.cs-root .cs-md h4 {
+  font-size: 12px;
+}
+.cs-md > * + :is(h3, h4) {
+  margin-top: 11px;
+}
+.cs-root .cs-md :is(ul, ol) {
+  padding-left: 18px;
+  list-style: disc;
+}
+.cs-root .cs-md ol {
+  padding-left: 22px;
+  list-style: decimal;
+}
+.cs-md li {
+  padding-left: 2px;
+}
+.cs-md li + li,
+.cs-md li > :is(ul, ol) {
+  margin-top: 2px;
+}
+.cs-md li::marker {
+  color: var(--ui-text-tertiary);
+}
+.cs-md :is(strong, th) {
+  font-weight: 650;
+}
+.cs-md em {
+  font-style: italic;
+}
+.cs-root .cs-md :is(code, pre) {
+  font-family: var(--dt-font-mono, ui-monospace, monospace);
+  font-size: 11px;
+}
+.cs-md code {
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--ui-bg-quaternary);
+}
+.cs-md pre {
+  position: relative;
+  margin: 0;
+  padding: 6px 8px;
+  overflow-x: auto;
+  border-radius: 5px;
+  background: var(--ui-bg-quaternary);
+  white-space: pre;
+}
+.cs-md pre[data-language]::before {
+  content: attr(data-language);
+  display: block;
+  color: var(--ui-text-tertiary);
+  font-size: 10px;
+}
+.cs-md pre code {
+  padding: 0;
+  background: none;
+}
+.cs-table {
+  overflow-x: auto;
+}
+.cs-md table {
+  border-collapse: collapse;
+}
+.cs-md :is(th, td) {
+  min-width: 48px;
+  max-width: 320px;
+  padding: 3px 8px;
+  border: 1px solid var(--ui-stroke-secondary);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+}
+.cs-md hr {
+  height: 0;
+  margin: 9px 0;
+  border: 0;
+  border-top: 1px solid var(--ui-stroke-secondary);
+}
 .cs-entry-tool {
   color: var(--ui-text-tertiary);
 }
