@@ -22,5 +22,6 @@ First public release. It replaces version 1 in place: same plugin ID, same route
 ### Changed
 
 - Transcripts are read from the tail once, then only what was appended.
+- Running time counts from when a tool call really started, where Claude Code records that.
 - The build lock is off unless you configure its path.
 - Nothing is polled while the pane is hidden.

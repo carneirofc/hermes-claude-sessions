@@ -296,6 +296,7 @@ class Digest:
         self.name = self.title = self.cwd = self.branch = self.model = self.version = None
         self.context: int | None = None
         self.pending: OrderedDict[str, dict] = OrderedDict()
+        self.begun: OrderedDict[str, int | None] = OrderedDict()
         self.last_tool: dict | None = None
         self.error: dict | None = None
         self.prompt_at: int | None = None
@@ -347,6 +348,16 @@ class Digest:
         elif kind == "system" and entry.get("subtype") == "compact_boundary":
             after = _dict(entry.get("compactMetadata")).get("postTokens")
             self.context = after if isinstance(after, int) else None
+        elif kind == "call-started":
+            # Newer versions note when a call really starts: calls made together may run one by one.
+            # The note can come before the call itself.
+            call, at = str(entry.get("toolUseId")), _ms(entry.get("timestamp"))
+            if call in self.pending:
+                self.pending[call].update(startedAt=at, begun=True)
+            else:
+                self.begun[call] = at
+                while len(self.begun) > 100:
+                    self.begun.popitem(last=False)
         elif kind == "assistant":
             self._take_reply(entry)
         elif kind == "user" or entry.get("attachment"):
@@ -382,6 +393,8 @@ class Digest:
                 continue
             tool, args = str(part.get("name", "tool")), part.get("input")
             call = {"tool": tool, "what": _what(args), "category": _category(tool, args), "startedAt": at}
+            if str(part.get("id")) in self.begun:
+                call.update(startedAt=self.begun.pop(str(part.get("id"))), begun=True)
             self.pending[str(part.get("id"))] = call
             if tool == "TodoWrite" and isinstance(_dict(args).get("todos"), list):
                 self.todos = [t for t in args["todos"] if isinstance(t, dict)]
@@ -534,7 +547,7 @@ def _state(status: str, frozen: bool, build: str | None, digest: Digest | None, 
     now = int(time.time() * 1000)
     calls = list(digest.pending.values()) if digest and status != "idle" else []
     ask = next((c for c in calls if c["category"] == "waiting"), None)
-    shown = calls[-1] if calls else None
+    shown = next((c for c in reversed(calls) if c.get("begun")), calls[-1] if calls else None)
     last = digest.last_tool if digest and status != "idle" else None
     if shown is None and last and now - (last.get("endedAt") or 0) < JUST_ENDED_MS:
         shown = last  # most tools finish between two polls: show one a moment longer, marked as done

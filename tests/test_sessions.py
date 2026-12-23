@@ -61,6 +61,20 @@ def test_a_finished_tool_is_shown_briefly_and_never_as_running(machine, client):
     assert (row["state"], row["activity"]) == ("working", None)
 
 
+def test_calls_made_together_are_timed_from_their_real_start(machine, client):
+    session = machine.session()
+
+    def started(call, ago):
+        return {"type": "call-started", "toolUseId": call, "timestamp": stamp(ago)}
+
+    calls = [{**tool("Bash", call=c, description=c), "timestamp": stamp(900)} for c in ("one", "two", "three")]
+    # The first note comes before its call, as in real transcripts.
+    machine.transcript(session, started("one", 899), *calls, result("one"), started("two", 10))
+    row = only(client)
+    assert (row["activity"]["what"], row["activity"]["parallel"]) == ("two", 2)
+    assert 9_000 < time.time() * 1000 - row["since"] < 15_000
+
+
 def test_an_answered_question_is_not_waiting(machine, client):
     machine.transcript(machine.session(), tool("AskUserQuestion"), result())
     assert only(client)["state"] == "working"
