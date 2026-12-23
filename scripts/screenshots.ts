@@ -132,6 +132,13 @@ const SHOTS: Shot[] = [
   },
   { name: 'question', steps: open('greenhouse') },
   { name: 'question-wide', width: 1150, steps: open('greenhouse') },
+  {
+    name: 'tool-input',
+    steps: async (p) => {
+      await open('tide-table')(p)
+      await p.getByRole('button', { name: 'Input' }).last().click()
+    },
+  },
   { name: 'finished', steps: open('seed-catalogue') },
   { name: 'broadcast', steps: select },
   {

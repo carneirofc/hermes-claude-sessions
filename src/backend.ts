@@ -82,6 +82,9 @@ export interface FeedEvent {
   at: string | null
   kind: 'text' | 'tool' | 'note' | 'prompt' | 'error'
   text: string
+  /** Tool calls only. Absent from older backends, which put both into `text`. */
+  tool?: string
+  summary?: string
   /** There is more than `text` shows; `ref` fetches it. */
   more?: boolean
   ref?: string

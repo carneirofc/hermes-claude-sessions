@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { type FeedEvent, normalise } from '../src/backend.ts'
 import { arrange, found, inGroup } from '../src/cast.ts'
-import { addNewest, addOlder, EMPTY, matches } from '../src/feed.ts'
-import { activityText, ago, duration, modelName, quipFacts, tokens } from '../src/format.ts'
+import { addNewest, addOlder, EMPTY, matches, toolCall } from '../src/feed.ts'
+import { activityText, ago, duration, modelName, quipFacts, tokens, toolName, toolServer } from '../src/format.ts'
 import { personaOf } from '../src/persona/persona.ts'
 import { $custom, $settings, DEFAULTS, loadStore, setCustom } from '../src/store.ts'
 import { NOW, SESSIONS } from './fixtures.ts'
@@ -107,6 +107,22 @@ test('who needs you comes first, then pins, then the given order', () => {
     'tide-table-parser',
     'fix flaky kettle tests',
   ])
+})
+
+test('a tool row knows its tool and summary, whichever way the backend sends them', () => {
+  const row = (patch: object) => toolCall({ id: 'e', at: null, kind: 'tool', text: '', ...patch })
+  const plan = { name: 'mcp__desk__update_plan', summary: 'Tidy up' }
+  assert.deepEqual(row({ text: 'mcp__desk__update_plan  Tidy up' }), plan)
+  assert.deepEqual(row({ text: undefined, tool: 'mcp__desk__update_plan', summary: 'Tidy up' }), plan)
+  assert.deepEqual(row({ text: 'old  text', tool: 'mcp__desk__update_plan', summary: 'Tidy up' }), plan)
+  assert.deepEqual(row({ text: 'Read  /a  b' }), { name: 'Read', summary: '/a  b' })
+  assert.deepEqual(row({ text: 'Mystery' }), { name: 'Mystery', summary: '' })
+})
+
+test('tool names read well', () => {
+  assert.deepEqual([toolName('mcp__desk__update_plan'), toolServer('mcp__desk__update_plan')], ['update_plan', 'desk'])
+  assert.deepEqual([toolName('Bash'), toolServer('Bash')], ['Bash', null])
+  assert.equal(toolServer('mcp__0a1b2c3d-1111-4222-8333-444455556666__search'), null, 'an ID says nothing')
 })
 
 test('the feed joins overlapping pages', () => {

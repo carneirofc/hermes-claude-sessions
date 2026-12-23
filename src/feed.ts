@@ -43,6 +43,13 @@ export function addOlder(state: FeedState, page: FeedPage): FeedState {
   return { events: [...page.events.filter((e) => !known.has(key(e))), ...state.events], older: page.older ?? null }
 }
 
+/** The tool of a feed row and what it works on. `text` has the two with two spaces in between. */
+export function toolCall({ text, tool, summary }: FeedEvent): { name: string; summary: string } {
+  if (tool) return { name: tool, summary: summary ?? '' }
+  const [name = '', ...rest] = (text ?? '').split('  ')
+  return { name, summary: rest.join('  ') }
+}
+
 export const FILTERS = ['all', 'text', 'tools', 'messages'] as const
 export type Filter = (typeof FILTERS)[number]
 

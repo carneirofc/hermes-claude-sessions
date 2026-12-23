@@ -211,7 +211,8 @@ export const EVENTS: FeedEvent[] = [
   event(6, 6, 'note', 'Please keep the old column names in the output.'),
   event(7, 6, 'text', 'Understood, the column names stay as they are.'),
   event(8, 3, 'tool', 'Write  /work/harbour-tools/tests/test_neap_tides.py', true),
-  event(9, 1, 'tool', 'Edit  /work/harbour-tools/src/parse_tides.py', true),
+  { ...event(9, 2, 'tool', '', true), tool: 'mcp__almanac__update_plan', summary: 'Check against the almanac' },
+  event(10, 1, 'tool', 'Edit  /work/harbour-tools/src/parse_tides.py', true),
 ]
 
 /** Answers like the real backend. Returns the calls it got, so tests can check them. */

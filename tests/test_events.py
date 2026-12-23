@@ -135,3 +135,68 @@ def test_a_replaced_or_truncated_file_starts_over(machine):
     assert api._digest(path).branch == "a"
     path.write_text(json.dumps(text("y")) + "\n")
     assert api._digest(path).branch is None
+
+
+def summary(machine, client, name="mcp__desk__do_it", **args) -> str:
+    session = machine.session()
+    machine.transcript(session, tool(name, **args))
+    return client.get(f"sessions/{session}/events").json()["events"][0]["summary"]
+
+
+def test_tool_and_summary_are_sent_apart_and_together(machine, client):
+    session = machine.session()
+    machine.transcript(session, tool("mcp__desk__update_plan", title="Tidy up"), tool("Mystery", "t2"), text("done"))
+    plan, bare, said = client.get(f"sessions/{session}/events").json()["events"]
+    assert (plan["tool"], plan["summary"]) == ("mcp__desk__update_plan", "Tidy up")
+    assert plan["text"] == "mcp__desk__update_plan  Tidy up", "what an older pane shows"
+    assert (bare["tool"], bare["summary"], bare["text"]) == ("Mystery", "", "Mystery")
+    assert "tool" not in said
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ({"items": [1], "title": "Tidy the shed"}, "Tidy the shed"),
+        ({"task_id": "b71", "limit": 3}, "b71"),
+        ({"prompt": "Look at  the\nroof"}, "Look at the roof"),
+        ({"libraryName": "Example.js"}, "Example.js"),
+        ({"issue_title": "Leaky tap"}, "Leaky tap"),
+        ({"name": "x", "query": "tide"}, "tide"),
+        ({"title": {"a": 1}, "name": ["x"]}, ""),
+        ({"count": 3, "flag": True}, ""),
+        ({"text": "typed into a form", "value": "abc", "content": "long"}, ""),
+        ({}, ""),
+    ],
+)
+def test_a_tool_without_a_known_field_falls_back_to_a_short_name(machine, client, args, expected):
+    assert summary(machine, client, **args) == expected
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "token",
+        "api_key",
+        "apiKey",
+        "password",
+        "secret_name",
+        "auth_id",
+        "tokenId",
+        "authTitle",
+        "credential_name",
+        "cookie_name",
+        "PASSPHRASE",
+        "private_key_id",
+        "pwd_prompt",
+        "session_token_name",
+        "bearerName",
+    ],
+)
+def test_a_summary_never_shows_a_field_named_like_a_secret(machine, client, key):
+    assert summary(machine, client, **{key: "hunter2"}) == ""
+    assert summary(machine, client, **{key: "hunter2", "title": "Sign in"}) == "Sign in"
+
+
+def test_a_long_fallback_is_cut_visibly(machine, client):
+    line = summary(machine, client, prompt="word " * 200)
+    assert len(line) <= 120 and line.endswith("…")

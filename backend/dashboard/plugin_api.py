@@ -64,6 +64,10 @@ READ_TOOLS = {"Read", "Grep", "Glob", "LS", "LSP", "WebFetch", "WebSearch", "Too
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 ASK_TOOLS = {"AskUserQuestion", "ExitPlanMode"}
 READ_LIKE = re.compile(r"(?:^|_)(?:read|search|query|get|list|fetch|find)(?:_|-|$)")
+SUMMARY_KEYS = ("description", "file_path", "notebook_path", "pattern", "command", "query", "url")
+# Tried when a call has none of those: exact names in this order, then any key that ends in one.
+NAME_KEYS = ("title", "name", "subject", "summary", "skill", "topic", "prompt", "id")
+SECRET_KEY = re.compile(r"token|secret|passw|passphrase|pwd|credential|auth|cookie|bearer|private|key", re.I)
 BUILD_COMMAND = re.compile(
     r"(?:^|[;&|(]\s*|\n\s*)(?:\w+=\S*\s+)*(?:time\s+)?"
     r"(?:make|ninja|gradle|\./gradlew|mvn|msbuild|webpack|tsc"
@@ -300,15 +304,26 @@ def _asking(tool: str, args: object) -> dict | None:
     return {"kind": "question", "questions": questions} if questions else None
 
 
+def _named(args: dict) -> str:
+    """The argument that names what an unknown tool works on. Never one that may hold a secret."""
+    found: dict[str, str] = {}
+    for key, value in args.items():
+        if isinstance(value, str) and value.strip() and not SECRET_KEY.search(key):
+            last_word = re.split(r"[^A-Za-z]+|(?<=[a-z])(?=[A-Z])", key)[-1].lower()
+            found.setdefault(last_word, value)
+            if key in NAME_KEYS:
+                found[key] = value
+    return next((_cut(" ".join(found[k].split()), 120) for k in NAME_KEYS if k in found), "")
+
+
 def _what(tool: str, args: object) -> str:
     """One line on what a call is about, from its input."""
     if tool == "AskUserQuestion":
         questions = _questions(args)
         more = f" (+{len(questions) - 1} more)" if len(questions) > 1 else ""
         return _cut(" ".join(questions[0]["question"].split()), 300) + more if questions else ""
-    keys = ("description", "file_path", "notebook_path", "pattern", "command", "query", "url")
-    what = next((_dict(args)[k] for k in keys if _dict(args).get(k)), "")
-    return " ".join(str(what).split())[:180]
+    what = next((_dict(args)[k] for k in SUMMARY_KEYS if _dict(args).get(k)), None)
+    return " ".join(str(what).split())[:180] if what else _named(_dict(args))
 
 
 def _category(tool: str, args: object) -> str:
@@ -534,7 +549,7 @@ def _events(line: bytes, at_byte: int, limit: int = TEXT_CHARS, full: bool = Fal
     at = entry.get("timestamp")
     key = entry.get("uuid") or at or ""
 
-    def event(suffix: str, kind: str, text: str, part: int, more: bool = False) -> dict:
+    def event(suffix: str, kind: str, text: str, part: int, more: bool = False, **fields: str) -> dict:
         return {
             "id": f"{key}{suffix}",
             "at": at,
@@ -542,6 +557,7 @@ def _events(line: bytes, at_byte: int, limit: int = TEXT_CHARS, full: bool = Fal
             "text": text[:limit],
             "more": more or len(text) > limit,
             "ref": f"{at_byte}.{part}",
+            **fields,
         }
 
     if entry.get("type") != "assistant":
@@ -554,11 +570,14 @@ def _events(line: bytes, at_byte: int, limit: int = TEXT_CHARS, full: bool = Fal
             kind = "error" if entry.get("isApiErrorMessage") else "text"
             out.append(event(f":{i}", kind, text.strip(), i))
         elif part.get("type") == "tool_use":
-            name, args = part.get("name", "tool"), part.get("input")
+            name, args = str(part.get("name", "tool")), part.get("input")
             if full:
                 out.append(event(f":{i}", "tool", f"{name}\n{json.dumps(args, indent=2, ensure_ascii=False)}", i))
             else:
-                out.append(event(f":{i}", "tool", f"{name}  {_what(name, args)}".strip(), i, more=bool(args)))
+                what = _what(name, args)
+                # Older panes only know ``text``.
+                line = f"{name}  {what}".strip()
+                out.append(event(f":{i}", "tool", line, i, more=bool(args), tool=name, summary=what))
     return out
 
 

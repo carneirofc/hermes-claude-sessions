@@ -42,6 +42,12 @@ export function modelName(model: string): string {
 /** mcp__server__do_thing -> do_thing */
 export const toolName = (tool: string): string => tool.split('__').pop() || tool
 
+/** mcp__server__do_thing -> server. Null for built-in tools, and for servers known only by an ID. */
+export function toolServer(tool: string): string | null {
+  const server = /^mcp__(.+?)__/.exec(tool)?.[1]
+  return server && !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(server) ? server : null
+}
+
 const target = (what: string): string => (/^[~/][^\s]*$/.test(what) ? baseName(what) : what)
 
 /** What Claude Code reports when it has nothing more precise to say. */

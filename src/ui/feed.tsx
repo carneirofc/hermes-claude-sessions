@@ -2,8 +2,8 @@
 import { Button, useQuery } from '@hermes/plugin-sdk'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { backend, errorText, type FeedEvent, ID } from '../backend.ts'
-import { addNewest, addOlder, EMPTY, FILTERS, type Filter, matches } from '../feed.ts'
-import { clock } from '../format.ts'
+import { addNewest, addOlder, EMPTY, FILTERS, type Filter, matches, toolCall } from '../feed.ts'
+import { clock, toolName, toolServer } from '../format.ts'
 import { Chips } from './bits.tsx'
 
 const KIND_LABELS = {
@@ -14,6 +14,26 @@ const KIND_LABELS = {
   error: 'Error',
 } as const
 
+function ToolLine({ event }: { event: FeedEvent }) {
+  const { name, summary } = toolCall(event)
+  const server = toolServer(name)
+  return (
+    <>
+      <span className="cs-tool" title={name}>
+        {toolName(name)}
+      </span>
+      {server && <span className="cs-server"> {server}</span>}
+      {summary && ` ${summary}`}
+    </>
+  )
+}
+
+/** The full entry of a tool call starts with the name, which its row already shows. */
+const toolInput = (event: FeedEvent, full: string): string => {
+  const { name } = toolCall(event)
+  return full.startsWith(`${name}\n`) ? full.slice(name.length + 1) : full
+}
+
 const isLong = (text: string): boolean => text.length > 420 || text.split('\n').length > 8
 
 function Entry({ sessionId, event }: { sessionId: string; event: FeedEvent }) {
@@ -22,7 +42,7 @@ function Entry({ sessionId, event }: { sessionId: string; event: FeedEvent }) {
   const [problem, setProblem] = useState<string | null>(null)
   const { kind, ref } = event
   const fetchable = Boolean(event.more && ref)
-  const expandable = fetchable || isLong(event.text)
+  const expandable = fetchable || isLong(event.text ?? '')
 
   const toggle = async () => {
     setOpen(!open)
@@ -40,7 +60,16 @@ function Entry({ sessionId, event }: { sessionId: string; event: FeedEvent }) {
       <span className="cs-time">{clock(event.at)}</span>
       <div className="cs-entry-body">
         {kind !== 'text' && kind !== 'tool' && <span className="cs-kind">{KIND_LABELS[kind]}</span>}
-        <div className={`cs-text${open ? '' : ' cs-clamp'}`}>{open && full ? full.text : event.text}</div>
+        {kind === 'tool' ? (
+          <>
+            <div className={`cs-text${open ? '' : ' cs-clamp'}`}>
+              <ToolLine event={event} />
+            </div>
+            {open && full && <div className="cs-text cs-input">{toolInput(event, full.text)}</div>}
+          </>
+        ) : (
+          <div className={`cs-text${open ? '' : ' cs-clamp'}`}>{open && full ? full.text : event.text}</div>
+        )}
         {open && full?.truncated && (
           <span className="cs-kind">Cut here: the entry is longer than this view allows.</span>
         )}

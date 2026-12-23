@@ -9,6 +9,11 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 - A session that waits on a question shows the question on its card, and the options in the detail view. A plan that waits
   for approval is shown too. Both are only to read: you answer in the session itself.
 
+### Changed
+
+- Tool rows show the short name of an MCP tool, with its server behind it and the full name on hover. More of them say what
+  the call is about.
+
 ### Fixed
 
 - The desktop's own window buttons no longer cover the pane's buttons when it is docked in the top right corner.

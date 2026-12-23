@@ -257,7 +257,7 @@ test('the feed filters, expands and loads older entries', async () => {
   const { calls } = await start()
   await open('tide-table-parser')
   await click('Tools')
-  assert.equal(all('.cs-entry').length, 4)
+  assert.equal(all('.cs-entry').length, 5)
   await click('Input')
   assert.match(text(), /"file_path"/)
   await click('Messages')
@@ -268,6 +268,31 @@ test('the feed filters, expands and loads older entries', async () => {
   assert.match(all('.cs-entry')[0]?.textContent ?? '', /An older remark/)
   assert.ok(calls.some((c) => c.path.endsWith('/events?before=100')))
   assert.ok(!all('button').some((b) => b.textContent === 'Load older'))
+})
+
+test('a tool row shows the short name, with the full one on hover', async () => {
+  const tool = 'mcp__desk__update_plan'
+  const input = `{\n  "title": "Tidy up"\n}`
+  await start({
+    '/entry': { text: `${tool}\n${input}`, truncated: false },
+    '/events': {
+      events: [
+        { id: 'a', at: null, kind: 'tool', text: `${tool}  Tidy up`, more: true, ref: '1.0' },
+        { id: 'b', at: null, kind: 'tool', tool, summary: 'Tidy up', more: true, ref: '2.0' },
+      ],
+      older: null,
+    },
+  })
+  await open('tide-table-parser')
+  assert.deepEqual(
+    all('.cs-entry .cs-text').map((e) => e.textContent),
+    ['update_plan desk Tidy up', 'update_plan desk Tidy up'],
+  )
+  assert.equal(all('.cs-tool')[0]?.title, tool)
+  await click('Input')
+  const row = all('.cs-entry')[0]
+  assert.equal(row?.querySelector('.cs-tool')?.textContent, 'update_plan', 'the name stays when it is open')
+  assert.equal(row?.querySelector('.cs-input')?.textContent, input)
 })
 
 test('transcript text is never HTML', async () => {
