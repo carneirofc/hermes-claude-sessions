@@ -241,7 +241,7 @@ export function fakeRest(overrides: Record<string, unknown> = {}) {
     }
     if (path.endsWith('/detail')) return path.includes(id(11)) ? DETAIL : { ...DETAIL, todos: [], subagents: [] }
     if (path.includes('/events?before=')) {
-      return { events: [event(0, 20, 'text', 'An older remark.')], older: null }
+      return { events: [event(0, 900, 'text', 'An older remark.')], older: null }
     }
     if (path.endsWith('/events')) return { events: EVENTS, older: 100 }
     if (path.includes('/entry')) {

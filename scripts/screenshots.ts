@@ -145,6 +145,14 @@ const SHOTS: Shot[] = [
   },
   { name: 'markdown', height: 1300, steps: showAll },
   { name: 'markdown-wide', width: 1150, height: 1300, steps: showAll },
+  {
+    name: 'days',
+    steps: async (p) => {
+      await open('bicycle-routes')(p)
+      await first(p, 'Load older').click()
+      await p.getByText('An older remark').scrollIntoViewIfNeeded()
+    },
+  },
   { name: 'cast-tall', height: 1500 },
   { name: 'finished', steps: open('seed-catalogue') },
   { name: 'broadcast', steps: select },

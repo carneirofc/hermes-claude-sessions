@@ -28,6 +28,18 @@ export function age(at: number | null, now: number): string {
 export const clock = (at: string | null): string =>
   at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
 
+/** The day of an entry: Today, Yesterday, or the date. Empty when it is not known. */
+export function dayLabel(at: string | null, now: number): string {
+  const day = new Date(at ?? '')
+  if (Number.isNaN(day.getTime())) return ''
+  const today = new Date(now)
+  if (day.toDateString() === today.toDateString()) return 'Today'
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
+  if (day.toDateString() === yesterday.toDateString()) return 'Yesterday'
+  const year = day.getFullYear() === today.getFullYear() ? undefined : 'numeric'
+  return day.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year })
+}
+
 export const tokens = (n: number): string =>
   n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`
 

@@ -139,6 +139,38 @@ test('a detached HEAD is explained', async () => {
   assert.match(fact?.title ?? '', /not on a branch/)
 })
 
+test('the feed marks where the day changes', async () => {
+  const day = (days: number, hour: number) => {
+    const at = new Date()
+    at.setDate(at.getDate() - days)
+    at.setHours(hour, 0, 0, 0)
+    return at.toISOString()
+  }
+  const at = [day(1, 14), day(1, 23), null, day(0, 0), day(0, 0)]
+  await start({
+    '/events': {
+      events: at.map((at, i) => ({ id: `${i}`, at, kind: 'prompt', text: `entry ${i}`, ref: `${i}.0` })),
+      older: null,
+    },
+  })
+  await open('tide-table-parser')
+  const rows = all('.cs-feed > .cs-day, .cs-feed > .cs-entry').map(
+    (e) => /Today|Yesterday|entry \d/.exec(e.textContent ?? '')?.[0],
+  )
+  assert.deepEqual(rows, ['Yesterday', 'entry 0', 'entry 1', 'entry 2', 'Today', 'entry 3', 'entry 4'])
+})
+
+test('a feed of today alone needs no date', async () => {
+  await start({
+    '/events': {
+      events: [{ id: 'a', at: new Date().toISOString(), kind: 'text', text: 'hi', ref: '1.0' }],
+      older: null,
+    },
+  })
+  await open('tide-table-parser')
+  assert.equal(all('.cs-day').length, 0)
+})
+
 test('quips are marked as flavour and can be turned off', async () => {
   await start()
   assert.equal(all('.cs-quip').length, SESSIONS.length)

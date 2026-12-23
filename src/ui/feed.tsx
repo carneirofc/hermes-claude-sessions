@@ -1,10 +1,11 @@
 /** What a session said and did. Transcript text only ever becomes text, never HTML. */
 import { Button, useQuery } from '@hermes/plugin-sdk'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { backend, errorText, type FeedEvent, ID } from '../backend.ts'
 import { addNewest, addOlder, EMPTY, FILTERS, type Filter, matches, toolCall } from '../feed.ts'
-import { clock, toolName, toolServer } from '../format.ts'
+import { clock, dayLabel, toolName, toolServer } from '../format.ts'
 import { Chips } from './bits.tsx'
+import { useNow } from './hooks.ts'
 import { Markdown } from './markdown.tsx'
 
 const KIND_LABELS = {
@@ -110,6 +111,7 @@ export function Feed({ sessionId, live }: { sessionId: string; live: boolean }) 
     if (data) setFeed((old) => addNewest(old, data))
   }, [data])
 
+  const now = useNow()
   const shown = feed.events.filter((e) => matches(filter, e))
   const first = shown[0]?.id
   const last = shown.at(-1)?.id
@@ -125,6 +127,8 @@ export function Feed({ sessionId, live }: { sessionId: string; live: boolean }) 
       heightBefore.current = null
     } else if (follow.current) el.scrollTop = el.scrollHeight
   }, [first, last])
+
+  let day = 'Today'
 
   const loadOlder = async () => {
     if (feed.older === null) return
@@ -172,9 +176,18 @@ export function Feed({ sessionId, live }: { sessionId: string; live: boolean }) 
             {isLoading ? 'Loading…' : feed.events.length ? 'Nothing of this kind in what is loaded.' : 'Nothing yet.'}
           </p>
         )}
-        {shown.map((event) => (
-          <Entry key={event.ref ?? event.id} sessionId={sessionId} event={event} />
-        ))}
+        {shown.map((event) => {
+          // Times alone say nothing about the day. A feed that starts today needs no heading.
+          const label = dayLabel(event.at, now)
+          const changed = label && label !== day
+          if (changed) day = label
+          return (
+            <Fragment key={event.ref ?? event.id}>
+              {changed && <p className="cs-day">{label}</p>}
+              <Entry sessionId={sessionId} event={event} />
+            </Fragment>
+          )
+        })}
       </div>
     </>
   )

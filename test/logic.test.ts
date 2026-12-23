@@ -8,6 +8,7 @@ import {
   activityText,
   ago,
   branchName,
+  dayLabel,
   duration,
   folderName,
   modelName,
@@ -148,6 +149,18 @@ test('a folder is left out when it only repeats the name', () => {
   assert.equal(folderName(normalise({ id: 'x', name: 'chess-clock', cwd: '/work/chess-clock/' })), null)
   assert.equal(folderName(normalise({ id: 'x', name: 'chess', cwd: '/work/chess-clock' })), 'chess-clock')
   assert.equal(folderName(normalise({ id: 'x', name: 'chess' })), null)
+})
+
+test('days are named the way people say them', () => {
+  const now = new Date(2031, 4, 14, 0, 30).getTime()
+  const at = (...date: [number, number, number, number]) => new Date(...date).toISOString()
+  assert.equal(dayLabel(at(2031, 4, 14, 0), now), 'Today')
+  assert.equal(dayLabel(at(2031, 4, 13, 23), now), 'Yesterday')
+  assert.match(dayLabel(at(2031, 4, 12, 23), now), /12/)
+  assert.doesNotMatch(dayLabel(at(2031, 4, 12, 23), now), /2031/)
+  assert.match(dayLabel(at(2030, 4, 12, 23), now), /2030/)
+  assert.equal(dayLabel(null, now), '')
+  assert.equal(dayLabel('nonsense', now), '')
 })
 
 test('the feed joins overlapping pages', () => {
