@@ -29,6 +29,8 @@ export interface Session {
   build: 'building' | 'queued' | null
   activity: Activity | null
   waitingFor: string | null
+  /** The question it waits on, in one line. Its options are in the detail. */
+  question: string | null
   error: string | null
   model: string | null
   branch: string | null
@@ -55,12 +57,24 @@ export interface Subagent {
   activity: Activity | null
 }
 
+export interface Question {
+  question: string
+  header: string
+  multiSelect: boolean
+  options: { label: string; description: string }[]
+}
+
+/** What a waiting session asked its user. */
+export type Asking = { kind: 'question'; questions: Question[] } | { kind: 'plan'; plan: string }
+
 export interface Detail {
   running: boolean
   version: string | null
   promptAt: number | null
   todos: Todo[]
   subagents: Subagent[]
+  /** Absent from older backends. */
+  asking?: Asking | null
 }
 
 export interface FeedEvent {
@@ -107,6 +121,7 @@ export function normalise(raw: Partial<Session> & { id: string }): Session {
     build: null,
     activity: null,
     waitingFor: null,
+    question: null,
     error: null,
     model: null,
     branch: null,

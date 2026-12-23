@@ -44,12 +44,21 @@ export const toolName = (tool: string): string => tool.split('__').pop() || tool
 
 const target = (what: string): string => (/^[~/][^\s]*$/.test(what) ? baseName(what) : what)
 
+/** What Claude Code reports when it has nothing more precise to say. */
+const GENERIC_WAIT = /^(?:user )?input (?:is )?(?:needed|required)$/i
+
+/** The reason a session gives for waiting, when it says more than that it waits. */
+export const waitReason = ({ waitingFor }: Partial<Session>): string | null =>
+  waitingFor && !GENERIC_WAIT.test(waitingFor.trim()) ? waitingFor : null
+
 /** One plain sentence about what a session is doing, from the data alone. */
 export function activityText(s: Pick<Session, 'state' | 'activity'> & Partial<Session>, now: number): string {
   const { state, activity } = s
   if (state === 'paused') return 'Frozen until you resume it'
   if (state === 'waiting') {
-    if (s.waitingFor) return `Needs: ${s.waitingFor}`
+    const reason = waitReason(s)
+    if (reason) return `Needs: ${reason}`
+    if (s.question) return s.question
     if (activity?.tool === 'AskUserQuestion') return 'Asked you a question'
     if (activity?.tool === 'ExitPlanMode') return 'Wants its plan approved'
     return 'Needs your input'

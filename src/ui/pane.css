@@ -490,6 +490,38 @@
 .cs-now {
   overflow-wrap: anywhere;
 }
+/* What a waiting session asks. Nothing in it looks like a button, because nothing in it is one. */
+.cs-asking {
+  display: grid;
+  gap: 9px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--cs-warn);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--cs-warn) 9%, transparent);
+  overflow-wrap: anywhere;
+}
+.cs-question {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.cs-asking ul {
+  display: grid;
+  gap: 4px;
+  margin: 5px 0 2px;
+  padding-left: 16px;
+  list-style: disc;
+}
+.cs-asking li span {
+  display: block;
+  color: var(--ui-text-secondary);
+  font-size: 11px;
+}
+.cs-plan {
+  max-height: 260px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
 .cs-facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));

@@ -1,5 +1,5 @@
 /** An invented machine. No real session, project, person or path appears here. */
-import type { Detail, FeedEvent, Session, Subagent } from '../src/backend.ts'
+import type { Asking, Detail, FeedEvent, Session, Subagent } from '../src/backend.ts'
 
 export const NOW = Date.UTC(2031, 4, 14, 10, 30)
 const MIN = 60_000
@@ -20,6 +20,7 @@ function session(n: number, name: string, folder: string, patch: Partial<Session
     build: null,
     activity: null,
     waitingFor: null,
+    question: null,
     error: null,
     model: 'claude-sonnet-4-5-20250929',
     branch: 'main',
@@ -51,7 +52,9 @@ export const SESSIONS: Session[] = [
     state: 'waiting',
     status: 'waiting',
     since: NOW - 12 * MIN,
-    waitingFor: 'permission to run a command',
+    waitingFor: 'input needed',
+    question: 'Which readings should the overview page show first?',
+    activity: doing('AskUserQuestion', 'Which readings should the overview page show first?', 12),
     lastActivity: NOW - 12 * MIN,
   }),
   session(33, 'fix flaky kettle tests', 'kettle-firmware', {
@@ -132,6 +135,22 @@ const helper = (name: string, type: string, description: string, patch: Partial<
   ...patch,
 })
 
+export const ASKING: Asking = {
+  kind: 'question',
+  questions: [
+    {
+      question: 'Which readings should the overview page show first?',
+      header: 'Overview',
+      multiSelect: false,
+      options: [
+        { label: 'Humidity', description: 'What the vents react to, so it changes most often.' },
+        { label: 'Soil temperature', description: 'Slow, but it decides when seedlings move out.' },
+        { label: 'Both side by side', description: 'Needs a wider page. Phones get them one below the other.' },
+      ],
+    },
+  ],
+}
+
 export const DETAIL: Detail = {
   running: true,
   version: '2.1.0',
@@ -208,6 +227,9 @@ export function fakeRest(overrides: Record<string, unknown> = {}) {
     }
     if (path === '/sessions') return { api: 2, sessions: SESSIONS, warning: null }
     if (path === '/finished') return { sessions: FINISHED, hours: 48 }
+    if (path.endsWith('/detail') && path.includes(id(24))) {
+      return { ...DETAIL, todos: [], subagents: [], asking: ASKING }
+    }
     if (path.endsWith('/detail')) return path.includes(id(11)) ? DETAIL : { ...DETAIL, todos: [], subagents: [] }
     if (path.includes('/events?before=')) {
       return { events: [event(0, 20, 'text', 'An older remark.')], older: null }

@@ -5,7 +5,7 @@ import type { PluginContext } from '@hermes/plugin-sdk'
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import plugin from '../src/index.tsx'
-import { fakeRest, SESSIONS } from './fixtures.ts'
+import { ASKING, DETAIL, fakeRest, SESSIONS } from './fixtures.ts'
 import { notices, paneVisible } from './sdk.tsx'
 
 let root: Root
@@ -88,6 +88,34 @@ test('search and filter narrow the cast', async () => {
   assert.equal(all('.cs-card').length, 1)
   await type('Search sessions', 'nothing like this')
   assert.match(text(), /Nobody matches/)
+})
+
+test('a question is shown with its options, and can not be answered here', async () => {
+  await start()
+  const question = ASKING.kind === 'question' ? ASKING.questions[0] : undefined
+  assert.ok(question)
+  const card = all('.cs-card').find((c) => c.textContent?.includes('greenhouse-dashboard'))
+  assert.ok(card?.textContent?.includes(question.question) && !card.textContent.includes('input needed'))
+  await open('greenhouse-dashboard')
+  const block = all('.cs-asking')[0]
+  for (const part of [question.question, ...question.options.flatMap((o) => [o.label, o.description])])
+    assert.ok(block?.textContent?.includes(part), part)
+  assert.match(block?.textContent ?? '', /answered in the session itself/i)
+  assert.equal(block?.querySelectorAll('button, input, a, [role], [tabindex]').length, 0)
+  assert.equal(all('.cs-hero')[0]?.textContent?.split(question.question).length, 2, 'the question is there once')
+})
+
+test('a plan is shown as plain text', async () => {
+  const plan = '## Plan\n1. <b>Dig</b> the pond'
+  await start({ '/detail': { ...DETAIL, asking: { kind: 'plan', plan } } })
+  await open('greenhouse-dashboard')
+  assert.ok(all('.cs-asking')[0]?.textContent?.includes(plan))
+})
+
+test('a question from a moment ago is not shown once the session moves on', async () => {
+  await start({ '/detail': { ...DETAIL, asking: ASKING } })
+  await open('tide-table-parser')
+  assert.equal(all('.cs-asking').length, 0)
 })
 
 test('quips are marked as flavour and can be turned off', async () => {

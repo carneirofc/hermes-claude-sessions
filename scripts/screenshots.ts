@@ -130,6 +130,8 @@ const SHOTS: Shot[] = [
       await first(p, 'Change name').click()
     },
   },
+  { name: 'question', steps: open('greenhouse') },
+  { name: 'question-wide', width: 1150, steps: open('greenhouse') },
   { name: 'finished', steps: open('seed-catalogue') },
   { name: 'broadcast', steps: select },
   {

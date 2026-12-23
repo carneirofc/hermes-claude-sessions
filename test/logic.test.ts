@@ -43,6 +43,19 @@ test('activity text says only what is known', () => {
   assert.equal(activityText(s({ state: 'idle', lastActivity: NOW - 120_000 }), NOW), 'Quiet for 2 min')
 })
 
+test('a waiting session says what it needs, as precisely as the data allows', () => {
+  const text = (patch: object) => activityText(normalise({ id: 'x', state: 'waiting', ...patch }), NOW)
+  const asked = (tool: string) => ({ tool, what: '', startedAt: NOW, running: true, parallel: 1 })
+  const question = 'Tea or coffee?'
+  assert.equal(text({ waitingFor: 'input needed', question }), question)
+  assert.equal(text({ question }), question)
+  assert.equal(text({ waitingFor: 'permission to run Bash', question }), 'Needs: permission to run Bash')
+  assert.equal(text({ waitingFor: 'input needed' }), 'Needs your input')
+  // A backend that doesn't send the question yet.
+  assert.equal(text({ waitingFor: 'input needed', activity: asked('AskUserQuestion') }), 'Asked you a question')
+  assert.equal(text({ waitingFor: 'Input needed', activity: asked('ExitPlanMode') }), 'Wants its plan approved')
+})
+
 test('quip facts leave out what is unknown, trivial or over', () => {
   const s = (patch: object) => normalise({ id: 'x', state: 'running', since: NOW - 300_000, ...patch })
   const activity = { tool: 'Bash', what: '', startedAt: NOW, running: true, parallel: 1 }

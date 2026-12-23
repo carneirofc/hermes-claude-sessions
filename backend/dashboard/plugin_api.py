@@ -49,6 +49,9 @@ TEXT_CHARS = 4000
 MAX_EVENTS = 80
 MAX_SUBAGENTS = 24
 MAX_TODOS = 60
+MAX_QUESTIONS = 8
+MAX_OPTIONS = 8
+PLAN_CHARS = 10_000
 JUST_ENDED_MS = 8_000
 ASLEEP_MS = 30 * 60_000
 SUBAGENT_LIVE_MS = 10 * 60_000
@@ -262,7 +265,47 @@ def _incoming(entry: dict) -> tuple[str, str] | None:
     return None
 
 
-def _what(args: object) -> str:
+def _cut(value: object, limit: int) -> str:
+    """Text of at most ``limit`` characters, with a mark where it was cut. Empty for anything else."""
+    text = value.strip() if isinstance(value, str) else ""
+    return text if len(text) <= limit else f"{text[: limit - 1]}…"
+
+
+def _questions(args: object) -> list[dict]:
+    raw = _dict(args).get("questions")
+    return [q for q in raw if _cut(_dict(q).get("question"), 1)] if isinstance(raw, list) else []
+
+
+def _asking(tool: str, args: object) -> dict | None:
+    """What a waiting call wants from the user: questions with their options, or a plan."""
+    if tool == "ExitPlanMode":
+        plan = _cut(_dict(args).get("plan"), PLAN_CHARS)
+        return {"kind": "plan", "plan": plan} if plan else None
+    questions = []
+    for q in _questions(args)[:MAX_QUESTIONS]:
+        raw = q.get("options")
+        options = [
+            {"label": label, "description": _cut(o.get("description"), 400)}
+            for o in map(_dict, raw if isinstance(raw, list) else [])
+            if (label := _cut(o.get("label"), 200))
+        ]
+        questions.append(
+            {
+                "question": _cut(q["question"], 2000),
+                "header": _cut(q.get("header"), 80),
+                "multiSelect": q.get("multiSelect") is True,
+                "options": options[:MAX_OPTIONS],
+            }
+        )
+    return {"kind": "question", "questions": questions} if questions else None
+
+
+def _what(tool: str, args: object) -> str:
+    """One line on what a call is about, from its input."""
+    if tool == "AskUserQuestion":
+        questions = _questions(args)
+        more = f" (+{len(questions) - 1} more)" if len(questions) > 1 else ""
+        return _cut(" ".join(questions[0]["question"].split()), 300) + more if questions else ""
     keys = ("description", "file_path", "notebook_path", "pattern", "command", "query", "url")
     what = next((_dict(args)[k] for k in keys if _dict(args).get(k)), "")
     return " ".join(str(what).split())[:180]
@@ -392,7 +435,9 @@ class Digest:
             if part.get("type") != "tool_use":
                 continue
             tool, args = str(part.get("name", "tool")), part.get("input")
-            call = {"tool": tool, "what": _what(args), "category": _category(tool, args), "startedAt": at}
+            call = {"tool": tool, "what": _what(tool, args), "category": _category(tool, args), "startedAt": at}
+            if tool in ASK_TOOLS:
+                call["asking"] = _asking(tool, args)
             if str(part.get("id")) in self.begun:
                 call.update(startedAt=self.begun.pop(str(part.get("id"))), begun=True)
             self.pending[str(part.get("id"))] = call
@@ -513,7 +558,7 @@ def _events(line: bytes, at_byte: int, limit: int = TEXT_CHARS, full: bool = Fal
             if full:
                 out.append(event(f":{i}", "tool", f"{name}\n{json.dumps(args, indent=2, ensure_ascii=False)}", i))
             else:
-                out.append(event(f":{i}", "tool", f"{name}  {_what(args)}".strip(), i, more=bool(args)))
+                out.append(event(f":{i}", "tool", f"{name}  {_what(name, args)}".strip(), i, more=bool(args)))
     return out
 
 
@@ -548,11 +593,21 @@ def _page(path: Path, before: int | None) -> tuple[list[dict], int | None]:
 # -- one row per session -----------------------------------------------------
 
 
+def _open_calls(status: str, digest: Digest | None) -> list[dict]:
+    """The calls still running or waiting. An idle session has none, whatever it left open."""
+    return list(digest.pending.values()) if digest and status != "idle" else []
+
+
+def _open_ask(status: str, digest: Digest | None) -> dict | None:
+    """The first call that waits for the user."""
+    return next((c for c in _open_calls(status, digest) if c["category"] == "waiting"), None)
+
+
 def _state(status: str, frozen: bool, build: str | None, digest: Digest | None, quiet: int | None) -> dict:
     """The one state the pane draws, plus the tool behind it. Only from what the data shows."""
     now = int(time.time() * 1000)
-    calls = list(digest.pending.values()) if digest and status != "idle" else []
-    ask = next((c for c in calls if c["category"] == "waiting"), None)
+    calls = _open_calls(status, digest)
+    ask = _open_ask(status, digest)
     shown = next((c for c in reversed(calls) if c.get("begun")), calls[-1] if calls else None)
     last = digest.last_tool if digest and status != "idle" else None
     if shown is None and last and now - (last.get("endedAt") or 0) < JUST_ENDED_MS:
@@ -660,6 +715,7 @@ def _row(entry: dict, cgroup: str, build: str | None) -> dict:
         state["since"] = changed
     todos = _todos(session_id, digest)
     waiting_for = entry.get("waitingFor")
+    ask = _open_ask(status, digest) if state["state"] == "waiting" else None
     return {
         "id": session_id,
         "name": entry.get("name") or Path(str(entry.get("cwd", ""))).name,
@@ -672,6 +728,7 @@ def _row(entry: dict, cgroup: str, build: str | None) -> dict:
         "canMessage": bool(entry.get("messagingSocketPath")),
         **state,
         "waitingFor": waiting_for[:200] if isinstance(waiting_for, str) and state["state"] == "waiting" else None,
+        "question": (ask["what"] or None) if ask and ask["tool"] == "AskUserQuestion" else None,
         "error": digest.error["text"] if digest and digest.error else None,
         "model": digest.model if digest else None,
         "branch": digest.branch if digest else None,
@@ -700,6 +757,7 @@ def _finished_row(path: Path, modified: float) -> dict | None:
         "canMessage": False,
         "build": None,
         "waitingFor": None,
+        "question": None,
         "error": digest.error["text"] if digest.error else None,
         "model": digest.model,
         "branch": digest.branch,
@@ -754,11 +812,13 @@ def session_detail(session_id: str) -> dict:
     entry, path = _readable(session_id)
     digest = _digest(path) if path else None
     frozen = entry is not None and _frozen(_cgroup(entry["pid"]))
+    ask = _open_ask(str(entry.get("status")), digest) if entry else None
     return {
         "id": session_id,
         "running": entry is not None,
         "version": (entry or {}).get("version") or (digest.version if digest else None),
         "promptAt": digest.prompt_at if digest else None,
+        "asking": ask and ask["asking"],
         "todos": _todos(session_id, digest),
         "subagents": _subagents(path, live=entry is not None and not frozen),
     }

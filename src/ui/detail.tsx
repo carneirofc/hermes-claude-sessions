@@ -2,6 +2,7 @@
 import { Button, Codicon, ConfirmDialog, host, Input, queryClient, Textarea, useQuery } from '@hermes/plugin-sdk'
 import { type ReactNode, useState } from 'react'
 import {
+  type Asking,
   backend,
   type Detail as DetailData,
   errorText,
@@ -11,7 +12,7 @@ import {
   type Subagent,
 } from '../backend.ts'
 import { Face } from '../faces/face.tsx'
-import { activityText, ago, duration, modelName, tokens } from '../format.ts'
+import { activityText, ago, duration, modelName, tokens, waitReason } from '../format.ts'
 import { ARCHETYPES } from '../persona/archetypes.ts'
 import type { Custom, Persona } from '../persona/persona.ts'
 import { STATE_LABELS } from '../states.ts'
@@ -143,6 +144,37 @@ function Composer({ session, name }: { session: Session; name: string }) {
         </Button>
       </div>
     </div>
+  )
+}
+
+/** What the session waits for. Only to read: a message from this pane would not count as an answer. */
+function AskingBlock({ asking }: { asking: Asking }) {
+  const plan = asking.kind === 'plan'
+  return (
+    <section className="cs-asking" aria-label={plan ? 'Plan to approve' : 'Question for you'}>
+      {plan ? (
+        <p className="cs-plan">{asking.plan}</p>
+      ) : (
+        asking.questions.map((q, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: questions have no ID and never reorder
+          <div key={i}>
+            {q.header && <span className="cs-kind">{q.header}</span>}
+            <p className="cs-question">{q.question}</p>
+            <ul>
+              {q.options.map((o, n) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: neither do their options
+                <li key={n}>
+                  {o.label}
+                  {o.description && <span>{o.description}</span>}
+                </li>
+              ))}
+            </ul>
+            {q.multiSelect && <span className="cs-kind">More than one can be chosen.</span>}
+          </div>
+        ))
+      )}
+      <p className="cs-hint">{plan ? 'Approved' : 'Answered'} in the session itself, not from here.</p>
+    </section>
   )
 }
 
@@ -321,6 +353,7 @@ export function Detail(props: {
     )
   }
 
+  const asking = (session.state === 'waiting' && detail?.asking) || null
   const todos = detail?.todos ?? []
   const working = detail?.subagents.filter((a) => a.running).length ?? 0
   const tabs = [
@@ -376,8 +409,9 @@ export function Detail(props: {
               </span>
             </div>
           </div>
+          {asking && <AskingBlock asking={asking} />}
           <Quip session={session} persona={persona} />
-          <p className="cs-now">{activityText(session, now)}</p>
+          {(!asking || waitReason(session)) && <p className="cs-now">{activityText(session, now)}</p>}
           {finished && session.error && <p className="cs-problem">Its last request failed: {session.error}</p>}
           {editing && (
             <CharacterEditor id={session.id} persona={persona} custom={custom} onDone={() => setEditing(false)} />

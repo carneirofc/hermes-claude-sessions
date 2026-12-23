@@ -26,6 +26,8 @@ All screenshots show invented data.
   Sessions that wait for you or hit an error come first and stand out.
 - **Detail:** model, git branch, running time, context tokens, current tool, task list, subagents, and a feed with
   filters, expandable entries and older events. A field only appears when the data on disk has it.
+- **Questions:** when a session waits for an answer, you see the question and its options, or the plan it wants approved.
+  They are only shown. You answer in the session itself, because a message from here arrives as a note, not as an answer.
 - **Recently finished:** read-only, for the last 48 hours by default.
 - **Message** one session or several. Sending to several asks first, names the recipients, and reports each result.
 - **Quick replies** fill the message box. You still press Send.
