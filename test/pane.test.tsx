@@ -1,0 +1,298 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { afterEach, beforeEach, test } from 'node:test'
+import type { PluginContext } from '@hermes/plugin-sdk'
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import plugin from '../src/index.tsx'
+import { fakeRest, SESSIONS } from './fixtures.ts'
+import { notices, paneVisible } from './sdk.tsx'
+
+let root: Root
+let box: HTMLElement
+let storage: Map<string, unknown>
+let copied: string[]
+
+beforeEach(() => {
+  box = document.createElement('div')
+  document.body.append(box)
+  root = createRoot(box)
+  storage = new Map()
+  copied = []
+  notices.length = 0
+  paneVisible.set(true)
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  box.remove()
+})
+
+async function start(overrides: Record<string, unknown> = {}) {
+  const { rest, calls } = fakeRest(overrides)
+  let render: (() => ReactNode) | undefined
+  plugin.register({
+    rest: rest as PluginContext['rest'],
+    storage: {
+      get: (key, fallback) => (storage.has(key) ? storage.get(key) : fallback) as typeof fallback,
+      set: (key, value) => void storage.set(key, value),
+      remove: (key) => void storage.delete(key),
+    },
+    os: { writeClipboard: async (text) => Boolean(copied.push(text)) },
+    register(c) {
+      if (c.area === 'panes') render = c.render
+      return () => {}
+    },
+  })
+  await act(async () => root.render(render?.()))
+  await act(async () => {})
+  return { calls, posts: () => calls.filter((c) => c.method === 'POST') }
+}
+
+const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
+function button(name: string | RegExp): HTMLButtonElement {
+  const label = (b: HTMLElement) => b.getAttribute('aria-label') ?? b.textContent?.trim() ?? ''
+  const hit = all('button').find((b) => (typeof name === 'string' ? label(b) === name : name.test(label(b))))
+  assert.ok(hit, `no button ${name}`)
+  return hit as HTMLButtonElement
+}
+const click = (name: string | RegExp) => act(async () => button(name).click())
+const text = () => box.textContent ?? ''
+async function type(label: string, value: string) {
+  const field = document.querySelector<HTMLTextAreaElement>(`[aria-label="${label}"]`)
+  assert.ok(field, `no field ${label}`)
+  await act(async () => {
+    const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  return field
+}
+const open = (name: string) => click(new RegExp(`session ${name}`))
+
+test('the cast shows every session with its real name and folder', async () => {
+  await start()
+  assert.equal(all('.cs-card').length, SESSIONS.length)
+  for (const s of SESSIONS) assert.ok(text().includes(s.name) && text().includes(s.cwd?.split('/').pop() as string))
+  assert.match(all('.cs-card')[0]?.textContent ?? '', /greenhouse-dashboard/)
+  assert.equal(all('.cs-finished .cs-row').length, 4)
+})
+
+test('search and filter narrow the cast', async () => {
+  await start()
+  await click(/^Needs you/)
+  assert.deepEqual(
+    all('.cs-card .cs-real').map((e) => e.textContent),
+    ['greenhouse-dashboard', 'orchard-map'],
+  )
+  await type('Search sessions', 'orchard')
+  assert.equal(all('.cs-card').length, 1)
+  await type('Search sessions', 'nothing like this')
+  assert.match(text(), /Nobody matches/)
+})
+
+test('quips are marked as flavour and can be turned off', async () => {
+  await start()
+  assert.equal(all('.cs-quip').length, SESSIONS.length)
+  assert.match(all('.cs-quip')[0]?.title ?? '', /The session did not say it/)
+  await click('Settings')
+  await click('Quips')
+  await click('Back')
+  assert.equal(all('.cs-quip').length, 0)
+  assert.equal((storage.get('settings') as { quips: boolean }).quips, false)
+})
+
+test('a message goes out as typed, never with a quip', async () => {
+  const { posts } = await start()
+  await open('tide-table-parser')
+  const field = await type('Message tide-table-parser', '  hello <b>you</b> ')
+  await act(async () =>
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })),
+  )
+  assert.deepEqual(
+    posts().map((c) => [c.path, c.body]),
+    [[`/sessions/${SESSIONS[0]?.id}/message`, { text: 'hello <b>you</b>' }]],
+  )
+  assert.equal(field.value, '')
+})
+
+test('a failed message keeps the text', async () => {
+  await start({ '/message': new Error('This session has no inbox.') })
+  await open('tide-table-parser')
+  const field = await type('Message tide-table-parser', 'hello')
+  await click('Send')
+  assert.equal(field.value, 'hello')
+  assert.deepEqual(notices.at(-1), { kind: 'error', title: 'Message not sent', message: 'This session has no inbox.' })
+})
+
+test('quick replies fill the box and do not send', async () => {
+  const { posts } = await start()
+  await open('recipe-import')
+  await click('Status?')
+  await click('Wrap up and summarise.')
+  const field = document.querySelector<HTMLTextAreaElement>('[aria-label="Message recipe-import"]')
+  assert.equal(field?.value, 'Status?\nWrap up and summarise.')
+  assert.deepEqual(posts(), [])
+})
+
+test('broadcast names the recipients, waits for a yes, and reports each result', async () => {
+  const refused = SESSIONS.find((s) => s.name === 'chess-clock')?.id as string
+  const { posts } = await start({ [`${refused}/message`]: new Error('This session is paused.') })
+  await click('Message several sessions')
+  assert.ok(button(/session moth-field-guide/).disabled, 'a paused session cannot be picked')
+  for (const name of ['tide-table-parser', 'recipe-import', 'chess-clock']) await open(name)
+  await type('Message to the selected sessions', 'Please stop.')
+  await click('Review')
+  assert.deepEqual(posts(), [], 'nothing is sent before the confirmation')
+  const dialog = document.querySelector('[role=dialog]')?.textContent ?? ''
+  for (const name of ['tide-table-parser', 'recipe-import', 'chess-clock', 'Please stop.'])
+    assert.ok(dialog.includes(name))
+  await click('Send to 3')
+  assert.equal(posts().length, 3)
+  assert.equal(all('.cs-ok').length, 2)
+  assert.match(all('.cs-failed')[0]?.textContent ?? '', /chess-clock\): This session is paused/)
+  assert.match(text(), /Message 1 session/, 'only the failed one stays selected')
+})
+
+test('cancelling a broadcast sends nothing', async () => {
+  const { posts } = await start()
+  await click('Message several sessions')
+  await open('recipe-import')
+  await type('Message to the selected sessions', 'x')
+  await click('Review')
+  await click('Cancel')
+  assert.deepEqual(posts(), [])
+})
+
+test('pausing a builder asks first; others pause at once', async () => {
+  const { posts } = await start()
+  await open('fix flaky kettle tests')
+  await click('Pause')
+  assert.deepEqual(posts(), [])
+  assert.match(document.querySelector('[role=dialog]')?.textContent ?? '', /shared build slot/)
+  await act(async () => document.querySelector<HTMLButtonElement>('[role=dialog] footer button:last-child')?.click())
+  assert.match(posts()[0]?.path ?? '', /\/pause$/)
+  await click('Back to everyone')
+  await open('recipe-import')
+  await click('Pause')
+  assert.equal(posts().length, 2)
+  await click('Back to everyone')
+  await open('moth-field-guide')
+  await click('Resume')
+  assert.match(posts()[2]?.path ?? '', /\/resume$/)
+})
+
+test('a session that shares a unit has no pause button', async () => {
+  await start()
+  await open('old-letters-archive')
+  assert.match(text(), /Can't be paused/)
+})
+
+test('only finished sessions offer the resume command, and they are read-only', async () => {
+  await start()
+  await open('tide-table-parser')
+  assert.ok(!text().includes('Copy resume command'))
+  await click('Copy ID')
+  await click('Back to everyone')
+  await open('lighthouse-lamp')
+  await click('Copy resume command')
+  assert.equal(copied[0], SESSIONS[0]?.id)
+  assert.match(copied[1] ?? '', /^claude --resume [0-9a-f-]{36}$/)
+  assert.equal(all('textarea').length, 0)
+  assert.ok(!all('button').some((b) => /^(Pause|Resume|Stop|Kill|Start)$/.test(b.textContent?.trim() ?? '')))
+})
+
+test('rename, reroll, pin and reset are kept in storage', async () => {
+  await start()
+  await open('tide-table-parser')
+  const id = SESSIONS[0]?.id as string
+  const saved = () => (storage.get('characters') as Record<string, object>)[id]
+  const face = () => document.querySelector('.cs-hero-main svg')?.innerHTML
+  await click('Pin to the top')
+  await click(/^Change name/)
+  const before = face()
+  await click('New face')
+  assert.notEqual(face(), before)
+  const field = document.querySelector<HTMLInputElement>('#cs-name')
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, 'Captain Tide')
+    field?.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click('Done')
+  assert.deepEqual(saved(), { pinned: true, face: 1, name: 'Captain Tide' })
+  assert.ok(text().includes('Captain Tide') && text().includes('tide-table-parser'))
+  await click(/^Change name/)
+  await click('Reset')
+  assert.deepEqual(saved(), { pinned: true })
+})
+
+test('the feed filters, expands and loads older entries', async () => {
+  const { calls } = await start()
+  await open('tide-table-parser')
+  await click('Tools')
+  assert.equal(all('.cs-entry').length, 4)
+  await click('Input')
+  assert.match(text(), /"file_path"/)
+  await click('Messages')
+  assert.equal(all('.cs-entry').length, 2)
+  await click('Feed')
+  await act(async () => all('.cs-feed-bar button')[0]?.click())
+  await click('Load older')
+  assert.match(all('.cs-entry')[0]?.textContent ?? '', /An older remark/)
+  assert.ok(calls.some((c) => c.path.endsWith('/events?before=100')))
+  assert.ok(!all('button').some((b) => b.textContent === 'Load older'))
+})
+
+test('transcript text is never HTML', async () => {
+  const evil = '<img src=x onerror=alert(1)><script>alert(2)</script>'
+  await start({
+    '/events': { events: [{ id: 'e', at: null, kind: 'text', text: evil, ref: '1.0' }], older: null },
+    '/detail': { todos: [], subagents: [] },
+    '/finished': { sessions: [], hours: 1 },
+    '/sessions': { api: 2, sessions: [{ ...SESSIONS[0], name: evil, error: evil, branch: evil }] },
+  })
+  await act(async () => all('.cs-card')[0]?.click())
+  assert.ok(document.querySelector('.cs-entry')?.textContent?.includes(evil))
+  assert.equal(all('img, script').length, 0)
+})
+
+test('nothing is polled while the pane is hidden, and faces hold still', async () => {
+  paneVisible.set(false)
+  const { calls } = await start()
+  assert.deepEqual(calls, [])
+  assert.ok(all('.cs-root')[0]?.classList.contains('cs-still'))
+  await act(async () => paneVisible.set(true))
+  assert.ok(calls.length > 0)
+  assert.ok(!all('.cs-root')[0]?.classList.contains('cs-still'))
+})
+
+test('reduced motion turns every animation off', () => {
+  const css = readFileSync('src/faces/faces.css', 'utf8')
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.csf \* \{\s*animation: none/)
+})
+
+test('an open session stays readable when it ends', async () => {
+  let sessions = SESSIONS
+  await start({
+    '/finished': { sessions: [], hours: 48 },
+    '/sessions/': { events: [], older: null, todos: [], subagents: [] },
+    '/sessions': () => ({ api: 2, sessions }),
+  })
+  await open('recipe-import')
+  sessions = SESSIONS.filter((s) => s.name !== 'recipe-import')
+  await click('Back to everyone')
+  await open('recipe-import')
+  await act(async () =>
+    (await import('./sdk.tsx')).queryClient.invalidateQueries({ queryKey: ['claude-sessions', 'sessions'] }),
+  )
+  assert.match(text(), /recipe-import/)
+  assert.match(text(), /read-only/)
+})
+
+test('backend trouble is said out loud', async () => {
+  await start({ '/sessions': new Error('404: Not Found') })
+  assert.match(text(), /Can't reach the sessions backend/)
+  await act(async () => root.unmount())
+  root = createRoot(box)
+  await start({ '/sessions': { sessions: [{ id: SESSIONS[0]?.id, name: 'old', status: 'busy' }] } })
+  assert.match(text(), /backend is older than this pane/)
+})

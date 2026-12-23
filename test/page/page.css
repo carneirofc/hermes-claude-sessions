@@ -1,0 +1,166 @@
+/* The app's theme variables and controls, approximated for the screenshot page. */
+:root {
+  color-scheme: light;
+  --base: #17171a;
+  --ui-accent: #0053fd;
+  --ui-red: #cf2d56;
+  --ui-green: #1f8a65;
+  --ui-yellow: #c08532;
+  --ui-cyan: #4c7f8c;
+  --ui-status-warning: #b45309;
+  --ui-bg-editor: #fcfcfc;
+}
+:root.dark {
+  color-scheme: dark;
+  --base: #e9e9ee;
+  --ui-accent: #6d9bff;
+  --ui-red: #e75e78;
+  --ui-green: #55a583;
+  --ui-cyan: #6f9ba6;
+  --ui-status-warning: #fbbf24;
+  --ui-bg-editor: #161618;
+}
+:root {
+  --ui-text-primary: color-mix(in srgb, var(--base) 94%, transparent);
+  --ui-text-secondary: color-mix(in srgb, var(--base) 74%, transparent);
+  --ui-text-tertiary: color-mix(in srgb, var(--base) 54%, transparent);
+  --ui-text-quaternary: color-mix(in srgb, var(--base) 36%, transparent);
+  --ui-stroke-primary: color-mix(in srgb, var(--base) 22%, transparent);
+  --ui-stroke-secondary: color-mix(in srgb, var(--base) 13%, transparent);
+  --ui-stroke-tertiary: color-mix(in srgb, var(--base) 8%, transparent);
+  --ui-bg-card: color-mix(in srgb, var(--base) 4%, transparent);
+  --ui-bg-quaternary: color-mix(in srgb, var(--base) 7%, transparent);
+  --chrome-action-hover: color-mix(in srgb, var(--base) 8%, transparent);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--ui-bg-editor);
+  font-family: system-ui, sans-serif;
+}
+#pane {
+  height: 100vh;
+}
+.h-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 3px;
+  font:
+    500 12px / 16px system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.h-button:disabled {
+  opacity: 0.5;
+}
+.cs-root .h-default,
+.h-default {
+  padding: 5px 12px;
+  background: var(--ui-accent);
+  color: var(--ui-bg-editor);
+}
+.h-secondary {
+  background: var(--ui-bg-quaternary);
+}
+.h-ghost {
+  padding: 5px 12px;
+  background: none;
+  color: var(--ui-text-secondary);
+}
+.h-button.h-size-xs {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.h-field {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 4px;
+  background: none;
+  color: var(--ui-text-primary);
+  font:
+    12px / 1.4 system-ui,
+    sans-serif;
+}
+.h-switch {
+  flex: none;
+  width: 28px;
+  height: 16px;
+  padding: 1px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--ui-text-quaternary);
+}
+.h-switch span {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ui-bg-editor);
+}
+.h-switch[aria-checked="true"] {
+  background: var(--ui-accent);
+}
+.h-switch[aria-checked="true"] span {
+  margin-left: 12px;
+}
+.h-empty {
+  display: grid;
+  place-content: center;
+  min-height: 190px;
+  padding: 16px;
+  text-align: center;
+}
+.h-backdrop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 30%);
+}
+.h-dialog {
+  width: min(420px, 92vw);
+  padding: 18px;
+  border: 1px solid var(--ui-stroke-secondary);
+  border-radius: 10px;
+  background: var(--ui-bg-editor);
+  color: var(--ui-text-primary);
+  font-size: 12px;
+}
+.h-dialog h2 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.h-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.sheet {
+  width: 1000px;
+  padding: 18px;
+  color: var(--ui-text-primary);
+}
+.sheet h2 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+}
+.sheet div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 13px;
+}
+.sheet figure {
+  width: 68px;
+  margin: 0;
+  text-align: center;
+}
+.sheet figcaption {
+  font-size: 10px;
+}
