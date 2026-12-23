@@ -1,0 +1,33 @@
+{
+  "name": "hermes-claude-sessions",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Hermes Desktop pane that shows your running Claude Code sessions as a cast of characters",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node scripts/build.ts --tests && node --import ./test/dom.ts --test \"build/test/*.test.js\"",
+    "screenshots": "node scripts/screenshots.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.4",
+    "@happy-dom/global-registrator": "^20.0.0",
+    "@types/node": "^26.6.6",
+    "@types/react": "~19.2.18",
+    "@types/react-dom": "~19.2.7",
+    "@vscode/codicons": "^0.0.44",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.57.0",
+    "react": "~19.2.9",
+    "react-dom": "~19.2.9",
+    "typescript": "^7.0.2"
+  }
+}
