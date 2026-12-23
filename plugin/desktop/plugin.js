@@ -48,9 +48,13 @@ function call(path, opts) {
   if (!rest) return Promise.reject(new Error("The plugin is not connected yet"));
   return rest(path, opts);
 }
-var V1_STATES = { busy: "working", paused: "paused", waiting: "waiting" };
+var V1_STATES = /* @__PURE__ */ new Map([
+  ["busy", "working"],
+  ["paused", "paused"],
+  ["waiting", "waiting"]
+]);
 function normalise(raw) {
-  const fallback = raw.build === "queued" ? "queued" : raw.build === "building" ? "building" : V1_STATES[raw.status ?? ""];
+  const fallback = raw.build === "queued" ? "queued" : raw.build === "building" ? "building" : V1_STATES.get(raw.status);
   return {
     name: "Unnamed session",
     cwd: null,
@@ -2105,10 +2109,10 @@ function inline(text, depth = 0) {
   const out = [];
   const unclosed = /* @__PURE__ */ new Set();
   let plain = "";
-  const add = (...nodes) => {
+  const add = (node) => {
     if (plain) out.push(plain);
     plain = "";
-    out.push(...nodes);
+    if (node) out.push(node);
   };
   for (let at = 0; at < text.length; ) {
     const char = text[at];
@@ -2125,7 +2129,8 @@ function inline(text, depth = 0) {
       if (end < 0) plain += taken;
       else {
         const code = text.slice(at + run, end);
-        add(/* @__PURE__ */ jsx3("code", { children: /^ .*[^ ].* $/s.test(code) ? code.slice(1, -1) : code }));
+        const padded = code.startsWith(" ") && code.endsWith(" ") && /[^ ]/.test(code);
+        add(/* @__PURE__ */ jsx3("code", { children: padded ? code.slice(1, -1) : code }));
       }
     } else if (char === "*" || char === "_") {
       const run = runLength(text, at);
@@ -2154,7 +2159,7 @@ function inline(text, depth = 0) {
       if (image || !url) plain += taken;
       else if (label === url) plain += url;
       else {
-        add(...inline(label, depth + 1));
+        for (const node of inline(label, depth + 1)) add(node);
         plain = ` (${url})`;
       }
     } else {
@@ -2166,10 +2171,14 @@ function inline(text, depth = 0) {
   add();
   return out;
 }
-var FENCE = /^\s*(`{3,}|~{3,})[ \t]*([^`]*)$/;
+var FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 var HEADING = /^ {0,3}(#{1,6})[ \t]+(\S.*)$/;
 var RULE = /^ {0,3}-{3,}\s*$/;
 var ITEM = /^(\s*)([-*+]|\d{1,9}[.)])([ \t]+)(\S.*)$/;
+function fenceOf(line2) {
+  const [, mark, language = ""] = FENCE.exec(line2) ?? [];
+  return mark && !language.includes("`") ? { mark, language: language.trim() } : null;
+}
 var isBlank = (line2) => !line2?.trim();
 var columns = (space) => space.replaceAll("	", "    ").length;
 var indentOf = (line2) => columns(/^\s*/.exec(line2)?.[0] ?? "");
@@ -2211,7 +2220,7 @@ function cellsOf(line2) {
 }
 function isTable(lines, at) {
   const [head = "", rule = ""] = [lines[at], lines[at + 1]];
-  if (!head.includes("|") || !/^[\s|:-]*-[\s|:-]*$/.test(rule) || !rule.includes("|")) return false;
+  if (!head.includes("|") || !/^[\s|:-]+$/.test(rule) || !rule.includes("|") || !rule.includes("-")) return false;
   const marks = cellsOf(rule);
   return marks.every((mark) => /^:?-+:?$/.test(mark)) && marks.length === cellsOf(head).length;
 }
@@ -2219,11 +2228,10 @@ function interrupts(lines, at) {
   const line2 = lines[at];
   const item = itemOf(line2);
   if (item) return item.number === null || item.number === 1;
-  return FENCE.test(line2) || HEADING.test(line2) || RULE.test(line2) || isTable(lines, at);
+  return fenceOf(line2) !== null || HEADING.test(line2) || RULE.test(line2) || isTable(lines, at);
 }
 function Table({ rows }) {
-  const width = Math.max(...rows.map((row) => row.length));
-  const [head, ...body] = rows.map((row) => Array.from({ length: width }, (_, n) => inline(row[n] ?? "")));
+  const [head, ...body] = rows.map((row) => row.map((cell) => inline(cell)));
   const cells = (row, Cell) => keyed(row.map((cell) => createElement(Cell, null, keyed(cell))));
   return /* @__PURE__ */ jsx3("div", { className: "cs-table", children: /* @__PURE__ */ jsxs3("table", { children: [
     /* @__PURE__ */ jsx3("thead", { children: /* @__PURE__ */ jsx3("tr", { children: cells(head ?? [], "th") }) }),
@@ -2260,7 +2268,7 @@ function list(lines, at, first, depth) {
   return { node: first.number === null ? /* @__PURE__ */ jsx3("ul", { children }) : /* @__PURE__ */ jsx3("ol", { children }), next };
 }
 function blocks(lines, depth = 0, tight = false) {
-  const out = [];
+  let out = [];
   if (depth > MAX_DEPTH) {
     out.push(/* @__PURE__ */ jsx3("p", { children: lines.join("\n") }));
     return out;
@@ -2271,9 +2279,9 @@ function blocks(lines, depth = 0, tight = false) {
       at++;
       continue;
     }
-    const fence = FENCE.exec(line2);
+    const fence = fenceOf(line2);
     if (fence) {
-      const [, mark = "", language = ""] = fence;
+      const { mark, language } = fence;
       const closing = new RegExp(`^\\s*\\${mark[0]}{${mark.length},}\\s*$`);
       let end = at + 1;
       while (end < lines.length && !closing.test(lines[end])) end++;
@@ -2284,7 +2292,7 @@ function blocks(lines, depth = 0, tight = false) {
       const indent = indentOf(line2);
       const code = lines.slice(at + 1, end).map((l) => dedent(l, indent));
       out.push(
-        /* @__PURE__ */ jsx3("pre", { "data-language": language.trim() || void 0, children: /* @__PURE__ */ jsx3("code", { children: code.join("\n") }) })
+        /* @__PURE__ */ jsx3("pre", { "data-language": language || void 0, children: /* @__PURE__ */ jsx3("code", { children: code.join("\n") }) })
       );
       at = end + 1;
       continue;
@@ -2317,7 +2325,7 @@ function blocks(lines, depth = 0, tight = false) {
     const start = at++;
     while (at < lines.length && !isBlank(lines[at]) && !interrupts(lines, at)) at++;
     const text = inline(lines.slice(start, at).join("\n"));
-    if (tight && !out.length) out.push(...text);
+    if (tight && !out.length) out = text;
     else out.push(/* @__PURE__ */ jsx3("p", { children: keyed(text) }));
   }
   return out;

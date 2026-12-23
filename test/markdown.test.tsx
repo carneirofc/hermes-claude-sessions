@@ -171,3 +171,23 @@ test('hostile input does not take long', () => {
   html(Array.from({ length: 300 }, (_, i) => `${' '.repeat(i * 2)}- x`).join('\n'))
   assert.ok(performance.now() - start < 3000, `${Math.round(performance.now() - start)} ms`)
 })
+
+test('no text takes long to draw, or draws far more than it says', () => {
+  const size = 40_000
+  const fill = (text: string, length = size) => text.repeat(length / text.length)
+  const hostile = {
+    'table rule': `a|b\n${fill('-')}x`,
+    'fence and spaces': `\`\`\`${fill(' ')}\``,
+    'tilde fence': `${fill('~')}\``,
+    'padded code': `\` ${fill('a')}\``,
+    'wide and long table': `${fill('a|', size / 4)}\n${fill('-|', size / 4)}\n${fill('|\n', size / 2)}`,
+  }
+  // More nodes in one place than a function takes arguments.
+  assert.ok(html(`[${fill('`a`b', 200_000)}](x)`))
+  for (const [name, text] of Object.entries(hostile)) {
+    const start = performance.now()
+    const drawn = html(text).length
+    assert.ok(performance.now() - start < 700, `${name} is slow`)
+    assert.ok(drawn < size * 20, `${name} grows to ${drawn}`)
+  }
+})

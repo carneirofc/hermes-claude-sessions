@@ -106,12 +106,15 @@ function call<T>(path: string, opts?: { method: string; body?: unknown }): Promi
   return rest<T>(path, opts)
 }
 
-const V1_STATES: Record<string, State> = { busy: 'working', paused: 'paused', waiting: 'waiting' }
+const V1_STATES = new Map<string | undefined, State>([
+  ['busy', 'working'],
+  ['paused', 'paused'],
+  ['waiting', 'waiting'],
+])
 
 /** Fill in what an older backend leaves out, and never trust a state this pane can't draw. */
 export function normalise(raw: Partial<Session> & { id: string }): Session {
-  const fallback =
-    raw.build === 'queued' ? 'queued' : raw.build === 'building' ? 'building' : V1_STATES[raw.status ?? '']
+  const fallback = raw.build === 'queued' ? 'queued' : raw.build === 'building' ? 'building' : V1_STATES.get(raw.status)
   return {
     name: 'Unnamed session',
     cwd: null,

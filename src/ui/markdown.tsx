@@ -76,10 +76,10 @@ function inline(text: string, depth = 0): ReactNode[] {
   const out: ReactNode[] = []
   const unclosed: Unclosed = new Set()
   let plain = ''
-  const add = (...nodes: ReactNode[]) => {
+  const add = (node?: ReactNode) => {
     if (plain) out.push(plain)
     plain = ''
-    out.push(...nodes)
+    if (node) out.push(node)
   }
   for (let at = 0; at < text.length; ) {
     const char = text[at] as string
@@ -96,7 +96,8 @@ function inline(text: string, depth = 0): ReactNode[] {
       if (end < 0) plain += taken
       else {
         const code = text.slice(at + run, end)
-        add(<code>{/^ .*[^ ].* $/s.test(code) ? code.slice(1, -1) : code}</code>)
+        const padded = code.startsWith(' ') && code.endsWith(' ') && /[^ ]/.test(code)
+        add(<code>{padded ? code.slice(1, -1) : code}</code>)
       }
     } else if (char === '*' || char === '_') {
       const run = runLength(text, at)
@@ -128,7 +129,7 @@ function inline(text: string, depth = 0): ReactNode[] {
       if (image || !url) plain += taken
       else if (label === url) plain += url
       else {
-        add(...inline(label, depth + 1))
+        for (const node of inline(label, depth + 1)) add(node)
         plain = ` (${url})`
       }
     } else {
@@ -143,10 +144,18 @@ function inline(text: string, depth = 0): ReactNode[] {
 
 // -- lines ------------------------------------------------------------------------
 
-const FENCE = /^\s*(`{3,}|~{3,})[ \t]*([^`]*)$/
+// These run on every line, also on one of 200,000 characters. So no two neighbours in a pattern may match
+// the same text: trying every way to split it between them would freeze the pane.
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/
 const HEADING = /^ {0,3}(#{1,6})[ \t]+(\S.*)$/
 const RULE = /^ {0,3}-{3,}\s*$/
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])([ \t]+)(\S.*)$/
+
+/** The mark and language of a line that opens a code block. */
+function fenceOf(line: string): { mark: string; language: string } | null {
+  const [, mark, language = ''] = FENCE.exec(line) ?? []
+  return mark && !language.includes('`') ? { mark, language: language.trim() } : null
+}
 
 const isBlank = (line: string | undefined): boolean => !line?.trim()
 const columns = (space: string): number => space.replaceAll('\t', '    ').length
@@ -204,7 +213,7 @@ function cellsOf(line: string): string[] {
 
 function isTable(lines: string[], at: number): boolean {
   const [head = '', rule = ''] = [lines[at], lines[at + 1]]
-  if (!head.includes('|') || !/^[\s|:-]*-[\s|:-]*$/.test(rule) || !rule.includes('|')) return false
+  if (!head.includes('|') || !/^[\s|:-]+$/.test(rule) || !rule.includes('|') || !rule.includes('-')) return false
   const marks = cellsOf(rule)
   return marks.every((mark) => /^:?-+:?$/.test(mark)) && marks.length === cellsOf(head).length
 }
@@ -215,12 +224,12 @@ function interrupts(lines: string[], at: number): boolean {
   const item = itemOf(line)
   // "It was in\n2019. After that" is not a list.
   if (item) return item.number === null || item.number === 1
-  return FENCE.test(line) || HEADING.test(line) || RULE.test(line) || isTable(lines, at)
+  return fenceOf(line) !== null || HEADING.test(line) || RULE.test(line) || isTable(lines, at)
 }
 
+/** Short rows stay short: filled up to the widest one, a small text could ask for millions of cells. */
 function Table({ rows }: { rows: string[][] }) {
-  const width = Math.max(...rows.map((row) => row.length))
-  const [head, ...body] = rows.map((row) => Array.from({ length: width }, (_, n) => inline(row[n] ?? '')))
+  const [head, ...body] = rows.map((row) => row.map((cell) => inline(cell)))
   const cells = (row: ReactNode[][], Cell: 'th' | 'td') =>
     keyed(row.map((cell) => createElement(Cell, null, keyed(cell))))
   return (
@@ -273,7 +282,7 @@ function list(lines: string[], at: number, first: Item, depth: number): { node: 
 
 /** `tight`: the first paragraph is the text of a list item, so it needs no element of its own. */
 function blocks(lines: string[], depth = 0, tight = false): ReactNode[] {
-  const out: ReactNode[] = []
+  let out: ReactNode[] = []
   if (depth > MAX_DEPTH) {
     out.push(<p>{lines.join('\n')}</p>)
     return out
@@ -284,9 +293,9 @@ function blocks(lines: string[], depth = 0, tight = false): ReactNode[] {
       at++
       continue
     }
-    const fence = FENCE.exec(line)
+    const fence = fenceOf(line)
     if (fence) {
-      const [, mark = '', language = ''] = fence
+      const { mark, language } = fence
       const closing = new RegExp(`^\\s*\\${mark[0]}{${mark.length},}\\s*$`)
       let end = at + 1
       while (end < lines.length && !closing.test(lines[end] as string)) end++
@@ -298,7 +307,7 @@ function blocks(lines: string[], depth = 0, tight = false): ReactNode[] {
       const indent = indentOf(line)
       const code = lines.slice(at + 1, end).map((l) => dedent(l, indent))
       out.push(
-        <pre data-language={language.trim() || undefined}>
+        <pre data-language={language || undefined}>
           <code>{code.join('\n')}</code>
         </pre>,
       )
@@ -333,7 +342,7 @@ function blocks(lines: string[], depth = 0, tight = false): ReactNode[] {
     const start = at++
     while (at < lines.length && !isBlank(lines[at]) && !interrupts(lines, at)) at++
     const text = inline(lines.slice(start, at).join('\n'))
-    if (tight && !out.length) out.push(...text)
+    if (tight && !out.length) out = text
     else out.push(<p>{keyed(text)}</p>)
   }
   return out
