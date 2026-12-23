@@ -171,6 +171,51 @@ def test_open_calls_do_not_pile_up(machine, client):
     assert len(digest.pending) <= 200
 
 
+# -- paths ---------------------------------------------------------------------
+
+
+def outside(machine, name: str) -> object:
+    folder = machine.root / "outside"
+    folder.mkdir(exist_ok=True)
+    return folder / name
+
+
+def test_a_transcript_outside_the_projects_folder_is_not_read(machine, client):
+    session = machine.session()
+    secret = outside(machine, "secret.jsonl")
+    secret.write_text(json.dumps({**text("secret"), "timestamp": "2026-01-01T00:00:00Z"}) + "\n")
+    link = machine.root / f"claude/projects/-work-demo/{session}.jsonl"
+    link.parent.mkdir()
+    link.symlink_to(secret)
+    assert client.get(f"sessions/{session}/events").json()["events"] == []
+
+
+def test_a_linked_project_folder_is_not_listed_as_finished(machine, client):
+    old = machine.transcript("a" * 36, text("secret"), cwd="/gone", age=600)
+    moved = outside(machine, "project")
+    old.parent.rename(moved)
+    old.parent.symlink_to(moved)
+    assert client.get("finished").json()["sessions"] == []
+
+
+def test_linked_subagents_and_tasks_are_not_read(machine, client):
+    session = machine.session()
+    path = machine.transcript(session, text("hi"))
+    agents = outside(machine, "agents")
+    agents.mkdir()
+    (agents / "agent-1.jsonl").write_text("{}\n")
+    (agents / "agent-1.meta.json").write_text('{"description": "secret"}')
+    path.with_suffix("").mkdir()
+    (path.with_suffix("") / "subagents").symlink_to(agents)
+    tasks = outside(machine, "tasks")
+    tasks.mkdir()
+    (tasks / "1.json").write_text('{"subject": "secret", "status": "pending"}')
+    (machine.root / "claude/tasks").mkdir()
+    (machine.root / "claude/tasks" / session).symlink_to(tasks)
+    detail = client.get(f"sessions/{session}/detail").json()
+    assert (detail["subagents"], detail["todos"]) == ([], [])
+
+
 # -- the inbox socket ----------------------------------------------------------
 
 

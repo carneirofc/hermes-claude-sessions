@@ -120,6 +120,14 @@ def _cut(value: object, limit: int) -> str:
     return text if len(text) <= limit else f"{text[: limit - 1]}…"
 
 
+def _inside(path: Path, folder: Path) -> bool:
+    """False when a link leads out of the folder."""
+    try:
+        return path.resolve().is_relative_to(folder.resolve())
+    except (OSError, RuntimeError):
+        return False
+
+
 # -- settings and small cached files -----------------------------------------
 
 _lock = threading.RLock()
@@ -551,13 +559,13 @@ def _transcript(session_id: str, cwd: object = None) -> Path | None:
     projects = CLAUDE / "projects"
     if cwd:
         path = projects / re.sub(r"[^A-Za-z0-9]", "-", str(cwd)) / f"{session_id}.jsonl"
-        if os.path.isfile(path):  # unlike Path.is_file, False for a name that is too long
+        if os.path.isfile(path) and _inside(path, projects):  # unlike Path.is_file, False for a name that is too long
             return path
     known = _paths.get(session_id)
-    if known and known.is_file():
+    if known and known.is_file() and _inside(known, projects):
         return known
     for path in projects.glob(f"*/{session_id}.jsonl"):
-        if path.is_file() and path.resolve().is_relative_to(projects.resolve()):
+        if path.is_file() and _inside(path, projects):
             with _lock:
                 _paths[session_id] = path
                 while len(_paths) > 500:
@@ -722,7 +730,7 @@ def _todos(session_id: str, digest: Digest | None) -> list[dict]:
     folder = CLAUDE / "tasks" / session_id
     try:
         found = (p for p in folder.glob("*.json") if re.fullmatch(r"[0-9]+", p.stem))
-        files = sorted(found, key=lambda p: int(p.stem))
+        files = sorted(found, key=lambda p: int(p.stem)) if _inside(folder, CLAUDE / "tasks") else []
     except OSError:
         files = []
     return _todo_rows([_json_file(p) for p in files[:200]]) if files else (digest.todos if digest else [])
@@ -730,7 +738,7 @@ def _todos(session_id: str, digest: Digest | None) -> list[dict]:
 
 def _subagents(path: Path | None, live: bool) -> list[dict]:
     folder = path and path.with_suffix("") / "subagents"
-    if folder is None:
+    if folder is None or not _inside(folder, CLAUDE / "projects"):
         return []
     found = []
     try:
@@ -863,7 +871,7 @@ def list_finished() -> dict:
         except OSError:
             continue
         # A file touched moments ago may belong to a session that has not registered yet.
-        if FINISHED_GRACE_S <= now - modified <= settings["finished_hours"] * 3600:
+        if FINISHED_GRACE_S <= now - modified <= settings["finished_hours"] * 3600 and _inside(path, projects):
             recent.append((modified, path))
     recent.sort(reverse=True)
     limit = settings["finished_limit"]
