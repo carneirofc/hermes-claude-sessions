@@ -15,8 +15,17 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 - A session at a permission prompt says which tool call it is about.
 - The feed marks where the day changes.
 
+### Security
+
+- One hostile or broken transcript line or registry file can no longer hang the backend, exhaust its memory or hide every
+  session.
+- Links that lead out of Claude's folders are no longer followed.
+- Before a message is sent, the process behind the inbox is checked, not only the path.
+- Hostile Markdown can no longer freeze or crash the pane.
+
 ### Changed
 
+- Table rows with missing cells are no longer filled up to the widest row.
 - Tool rows show the short name of an MCP tool, with its server behind it and the full name on hover. More of them say what
   the call is about.
 

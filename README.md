@@ -143,8 +143,11 @@ Hermes backend. If that backend is reachable from elsewhere, whoever can sign in
 
 - Transcripts are only read, never written. Claude's Markdown is drawn by the pane itself, as text only: no HTML, no images
   and no links to click.
-- Messages only go to the inbox socket that the session registered, and only if your user owns it.
-- Session IDs are validated before they are used in a path, and every read has a size limit.
+- Messages only go to the inbox socket that the session registered, and only if your user owns it and runs the process
+  behind it.
+- Session IDs are validated before they are used in a path, links that lead out of Claude's folders are not followed, and
+  every read has a size limit.
+- Transcripts are treated as hostile: a broken, huge or deeply nested entry is skipped or cut.
 
 ## Development
 
@@ -157,6 +160,9 @@ pnpm check:sdk      # after a build: does Hermes still export what the pane impo
 
 CI runs all of these, and keeps the screenshots of each run as a download. The SDK check also runs weekly, because a change
 in Hermes can break the pane without a change here.
+
+The Security workflow runs CodeQL, zizmor and a check of both lockfiles for known vulnerabilities, on every pull request and
+weekly. Locally: `uvx zizmor .`, `pnpm audit` and `uv audit`.
 
 **To release:** set the version in `package.json`, `pyproject.toml`, `plugin/plugin.yaml` and
 `plugin/dashboard/manifest.json`, run `uv lock`, add the version to the changelog, then push a tag such as `v2.1.0`. A test
