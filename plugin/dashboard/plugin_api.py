@@ -29,9 +29,18 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-router = APIRouter()
+
+class Answer(JSONResponse):
+    """JSON that survives half an emoji. JavaScript cuts strings there, and then UTF-8 can't hold them."""
+
+    def render(self, content: object) -> bytes:
+        return json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")
+
+
+router = APIRouter(default_response_class=Answer)
 
 API_VERSION = 2
 UID = os.getuid()
