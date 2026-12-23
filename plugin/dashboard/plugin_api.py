@@ -27,10 +27,11 @@ from collections import OrderedDict
 from datetime import datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
 
 class Answer(JSONResponse):
@@ -92,8 +93,14 @@ BUILD_COMMAND = re.compile(
 )
 
 
+def _whole(value: object) -> object:
+    """Text without half an emoji, which the pane sends when the length limit cuts one."""
+    return value.encode("utf-8", "replace").decode() if isinstance(value, str) else value
+
+
 class Note(BaseModel):
-    text: str = Field(min_length=1, max_length=8000)
+    # The pattern asks for one character that ``strip`` keeps.
+    text: Annotated[str, BeforeValidator(_whole)] = Field(min_length=1, max_length=8000, pattern=r"[^\s\x1c-\x1f]")
 
 
 # -- reading what others wrote ------------------------------------------------
@@ -946,8 +953,6 @@ def session_entry(session_id: str, ref: str = Query(pattern=r"^[0-9]{1,15}\.[0-9
 def send_message(session_id: str, note: Note) -> dict:
     entry = _find(session_id)
     text = note.text.strip()
-    if not text:
-        raise HTTPException(422, "The message is empty.")
     if _frozen(_cgroup(entry["pid"])):
         raise HTTPException(409, "This session is paused. Resume it before sending a message.")
     path = Path(str(entry.get("messagingSocketPath") or ""))
