@@ -1,0 +1,26 @@
+# Changelog
+
+Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
+
+## [2.0.0]
+
+First public release. It replaces version 1 in place: same plugin ID, same routes.
+
+### Added
+
+- A face for every session, drawn as SVG from its session ID, with an expression for each of twelve states.
+- A name, a temperament and a voice for every session, from twelve archetypes. Rename, reroll, pin, or turn the quips off.
+- A cast view (cards or list) with search and filters, and an attention cue for sessions that wait for you or failed.
+- A detail view with model, branch, running time, context tokens, current tool, task list and subagents.
+- Recently finished sessions, read-only, with a copyable resume command.
+- Feed filters, expandable entries and older events.
+- One message to several sessions, with a confirmation and a result for each.
+- Quick replies that fill the message box.
+- Optional `settings.json` for the build lock, the units that may be paused and the finished-session window.
+- `install.py`, with a dry run and backups.
+
+### Changed
+
+- Transcripts are read from the tail once, then only what was appended.
+- The build lock is off unless you configure its path.
+- Nothing is polled while the pane is hidden.

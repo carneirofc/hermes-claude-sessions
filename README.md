@@ -1,0 +1,137 @@
+# Claude Sessions for Hermes Desktop
+
+A [Hermes](https://github.com/NousResearch/hermes-agent) Desktop pane that shows the Claude Code sessions running on your
+machine as a cast of characters. Each one has its own face, name and temperament, and its expression follows what the
+session is really doing. You can read along, send messages, and pause or resume.
+
+![Forty generated faces, the same faces at 28 pixels, and three faces in every state](docs/faces.png)
+
+| The cast                                                                       | One session                                                                | Message several                                                          |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| ![Cards with a face, state, activity and quip for each session](docs/cast.png) | ![A session with its model, branch, context use and feed](docs/detail.png) | ![A confirmation that names every recipient](docs/broadcast-confirm.png) |
+
+It uses the extra width when the pane is wide:
+
+![The cast at 800 pixels in the dark theme](docs/cast-wide.png)
+
+![The detail view at 800 pixels in the dark theme](docs/detail-wide.png)
+
+All screenshots show invented data.
+
+## What it does
+
+- **Cast:** every running session with its state, current activity and a quip. Search by name, folder, branch or state.
+  Sessions that wait for you or hit an error come first and stand out.
+- **Detail:** model, git branch, running time, context tokens, current tool, task list, subagents, and a feed with
+  filters, expandable entries and older events. A field only appears when the data on disk has it.
+- **Recently finished:** read-only, for the last 48 hours by default.
+- **Message** one session or several. Sending to several asks first, names the recipients, and reports each result.
+- **Quick replies** fill the message box. You still press Send.
+- **Pause and resume** through the systemd freezer. Pausing a session that is building asks first.
+- **Copy** the session ID, or a `claude --resume` command for a finished session.
+
+There is deliberately no stop button, and no way to start or resume a session from here. The resume command is only
+offered for finished sessions, because resuming a running one creates a second copy that edits the same files.
+
+## Install
+
+You need Linux, Hermes with its desktop app, Python 3.11+, Node 22.18+ and pnpm.
+
+```sh
+git clone https://github.com/carneirofc/hermes-claude-sessions
+cd hermes-claude-sessions
+pnpm install --frozen-lockfile
+pnpm build
+python3 install.py --hermes-home ~/.hermes --profile NAME --dry-run
+python3 install.py --hermes-home ~/.hermes --profile NAME
+```
+
+Leave out `--profile` if you use the default profile. Then:
+
+1. Add `claude-sessions` to `plugins.enabled` in that profile's `config.yaml`.
+2. Restart the Hermes gateway, so it loads the backend.
+3. Open the Claude Sessions pane. The desktop picks up the pane by itself.
+
+## Upgrade
+
+Pull, then repeat the build, the install and the gateway restart. Files that change are first copied to
+`plugin-backups/` in the Hermes home. To go back, copy them to where they were. Your `settings.json` is never touched.
+
+If the pane says its backend is older, the gateway has not been restarted yet.
+
+**From version 1:** the build lock used to be built in and is now off. Set `build_lock` to get the build queue back.
+
+## Configuration
+
+Quips, animation, finished sessions and quick replies are in the pane's settings.
+
+For the backend, copy `settings.example.json` to `settings.json` in the installed `plugins/claude-sessions/` folder.
+Every key is optional, and changes apply without a restart.
+
+| Key              | Default            | Meaning                                                                                    |
+| ---------------- | ------------------ | ------------------------------------------------------------------------------------------ |
+| `build_lock`     | off                | A file that your build script holds with `flock`. Shows who is building and who is queued. |
+| `pausable_units` | `["cc-*.service"]` | Name patterns of the systemd units that may be paused.                                     |
+| `finished_hours` | `48`               | How far back to look for finished sessions. At most 336.                                   |
+| `finished_limit` | `20`               | How many finished sessions to list. At most 50.                                            |
+
+A session can only be paused if it has a systemd user unit to itself, for example:
+
+```sh
+systemd-run --user --pty --same-dir --unit=cc-parser claude
+```
+
+Do not add a pattern that matches your terminal or your desktop. Pausing freezes the whole unit.
+
+## Faces and personalities
+
+Everything is derived from the session ID, so a session looks and sounds the same after every reload.
+
+- **Face:** a hash of the ID picks the palette, body shape, eyes, brows, mouth, headgear and accessories. The SVG is
+  drawn in code. No images are downloaded.
+- **Expression:** follows the state: working, reading, editing, running a command, building, queued, waiting for you,
+  idle, asleep (idle for 30 minutes), paused, error or finished. Animation stops when the pane is hidden or your system
+  asks for reduced motion.
+- **Character:** the same hash picks a name and one of twelve archetypes, such as the Butler or the Night Librarian.
+- **Quips:** a fixed set of lines for each archetype and state, shown in italics behind a dashed line. They only use facts
+  that the pane knows, such as the current tool or how long it has run. No session said them, and they are never sent
+  to one.
+
+Your changes to a character stay in the pane's own storage. The real session name and folder always stay visible.
+
+## Limits
+
+- **The formats are undocumented.** The pane reads Claude Code's session registry, transcripts and inbox sockets. An
+  update may change them, and details may then go missing or messages fail.
+- **"Waiting for you" is partly a guess.** It is certain when Claude asks a question or presents a plan. Permission
+  prompts are only recognised if the registry reports them.
+- **"Building" is recognised from the command**, such as `make` or `pnpm build`, unless you configure a build lock.
+- **Context is shown in tokens, not as a percentage**, because the size of the context window is not on disk.
+- **Finished means no longer running.** It does not mean the work succeeded.
+- **Sessions of the Claude desktop app cannot be paused**, because they share a unit with the app.
+- **Pausing needs Linux with systemd and cgroup v2.** The rest is only tested on Linux too.
+
+## Privacy and safety
+
+Everything stays on your machine. The plugin makes no network requests of its own, and the pane only talks to your
+Hermes backend. If that backend is reachable from elsewhere, whoever can sign in to it can read your sessions too.
+
+- Transcripts are only read, never written, and always shown as plain text.
+- Messages only go to the inbox socket that the session registered, and only if your user owns it.
+- Session IDs are validated before they are used in a path, and every read has a size limit.
+
+## Development
+
+```sh
+pnpm lint && pnpm typecheck && pnpm test
+uv run ruff check && uv run pytest
+pnpm screenshots    # needs Chromium; writes to build/shots/
+```
+
+The pane is TypeScript in `src/`, bundled into one file because the desktop loads exactly one. The backend is one file,
+`backend/dashboard/plugin_api.py`, because Hermes loads it by path. Tests use fake sessions, sockets and systemd, and
+never touch real ones.
+
+## Licence
+
+[MIT](LICENSE). This is an independent project, not affiliated with Anthropic or Nous Research.
