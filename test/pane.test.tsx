@@ -5,6 +5,7 @@ import type { PluginContext } from '@hermes/plugin-sdk'
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import plugin from '../src/index.tsx'
+import { personaOf } from '../src/persona/persona.ts'
 import { ASKING, DETAIL, fakeRest, SESSIONS } from './fixtures.ts'
 import { notices, paneVisible } from './sdk.tsx'
 
@@ -251,6 +252,25 @@ test('rename, reroll, pin and reset are kept in storage', async () => {
   await click(/^Change name/)
   await click('Reset')
   assert.deepEqual(saved(), { pinned: true })
+})
+
+test('two sessions with one generated name are told apart everywhere', async () => {
+  // Both of these IDs give the same name.
+  const ids = ['00000007-2222-4333-8444-555566667777', '0000004c-2222-4333-8444-555566667777']
+  assert.equal(personaOf(ids[0] as string).name, personaOf(ids[1] as string).name)
+  const [first, second] = ids.map((id, i) => ({ ...SESSIONS[0], id, name: `twin-${i}`, startedAt: i }))
+  await start({
+    '/finished': { sessions: [{ ...second, state: 'finished' }], hours: 48 },
+    '/sessions/': { events: [], older: null, todos: [], subagents: [] },
+    '/sessions': { api: 2, sessions: [first] },
+  })
+  const names = all('.cs-persona .cs-cut, .cs-persona-inline').map((e) => e.textContent)
+  assert.equal(names.length, 2)
+  assert.notEqual(names[0], names[1])
+  await type('Search sessions', names[1] as string)
+  assert.deepEqual([all('.cs-card').length, all('.cs-row').length], [0, 1])
+  await open('twin-1')
+  assert.equal(document.querySelector('.cs-hero h2')?.textContent, names[1])
 })
 
 test('the feed filters, expands and loads older entries', async () => {

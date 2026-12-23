@@ -1,9 +1,9 @@
 /** The pane: polling, layout and which view is open. */
 import { EmptyState, useQuery, useValue } from '@hermes/plugin-sdk'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { backend, errorText, ID, SESSIONS_KEY, type Session } from '../backend.ts'
 import faces from '../faces/faces.css'
-import { $settings, loadSelected, saveSelected, setSettings } from '../store.ts'
+import { $custom, $settings, loadSelected, saveSelected, setSettings, settleNames } from '../store.ts'
 import { IconButton } from './bits.tsx'
 import { Broadcast } from './broadcast.tsx'
 import { Cast, unreachable } from './cast.tsx'
@@ -49,9 +49,16 @@ export function Pane({ copy }: { copy: (text: string) => Promise<boolean> }) {
   const live = new Set(sessions.map((s) => s.id))
   const finished = settings.finished ? (past.data?.sessions ?? []).filter((s) => !live.has(s.id)) : []
 
+  // Before anything is painted, so nobody is seen under a name that is taken.
+  const custom = useValue($custom)
+  const everyone = [...sessions, ...finished]
+  const ids = everyone.map((s) => s.id).join()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: names depend on who is here and what was typed
+  useLayoutEffect(() => settleNames(everyone), [ids, custom])
+
   // Whoever is open stays open when the session ends, before it shows up as finished.
   const lastSeen = useRef<Session | null>(null)
-  const listed = [...sessions, ...finished].find((s) => s.id === openId)
+  const listed = everyone.find((s) => s.id === openId)
   if (listed) lastSeen.current = listed
   const ghost = !listed && running.data && lastSeen.current?.id === openId ? lastSeen.current : null
   const open: Session | null = listed ?? (ghost && { ...ghost, state: 'finished', activity: null, build: null }) ?? null

@@ -7,7 +7,7 @@ import { Face } from '../faces/face.tsx'
 import { activityText, baseName } from '../format.ts'
 import { personaOf } from '../persona/persona.ts'
 import { needsYou } from '../states.ts'
-import { $custom, $settings } from '../store.ts'
+import { $custom, $names, $settings } from '../store.ts'
 import { Chips, Quip, StateTag } from './bits.tsx'
 import { useCharacter, useNow } from './hooks.ts'
 
@@ -115,6 +115,7 @@ export function Cast(props: {
   const [group, setGroup] = useState<Group>('all')
   const [search, setSearch] = useState('')
   const custom = useValue($custom)
+  const names = useValue($names)
   const settings = useValue($settings)
 
   const everyone = [...props.sessions, ...props.finished]
@@ -127,7 +128,8 @@ export function Cast(props: {
     alert: g === 'needs' && waiting > 0,
   }))
   const query = search.trim()
-  const show = (s: Session) => inGroup(group, s) && (!query || found(query, s, personaOf(s.id, custom[s.id])))
+  const show = (s: Session) =>
+    inGroup(group, s) && (!query || found(query, s, personaOf(s.id, custom[s.id], names[s.id])))
   const live = arrange(props.sessions.filter(show), custom)
   const done = props.finished.filter(show)
   const Item = settings.layout === 'grid' ? Card : Row

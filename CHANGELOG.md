@@ -19,6 +19,7 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 ### Fixed
 
 - The desktop's own window buttons no longer cover the pane's buttons when it is docked in the top right corner.
+- Two sessions no longer get the same generated name. The one that was seen later gets another, and keeps it.
 
 ## [2.0.0]
 

@@ -12,7 +12,7 @@ import {
 import { PANE } from '../backend.ts'
 import { clearance } from '../clearance.ts'
 import { type Custom, type Persona, personaOf } from '../persona/persona.ts'
-import { $custom } from '../store.ts'
+import { $custom, $names } from '../store.ts'
 
 /** The clock every age and quip reads, so one tick updates them together. */
 export const Now = createContext(0)
@@ -112,5 +112,6 @@ export function useClearance(ref: RefObject<HTMLElement | null>): { className: s
 
 export function useCharacter(id: string): { persona: Persona; custom: Custom } {
   const custom = useValue($custom)[id] ?? {}
-  return { persona: personaOf(id, custom), custom }
+  const choice = useValue($names)[id]
+  return { persona: personaOf(id, custom, choice), custom }
 }

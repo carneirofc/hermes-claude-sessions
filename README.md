@@ -102,7 +102,8 @@ Everything is derived from the session ID, so a session looks and sounds the sam
 - **Expression:** follows the state: working, reading, editing, running a command, building, queued, waiting for you,
   idle, asleep (idle for 30 minutes), paused, error or finished. Animation stops when the pane is hidden or your system
   asks for reduced motion.
-- **Character:** the same hash picks a name and one of twelve archetypes, such as the Butler or the Night Librarian.
+- **Character:** the same hash picks a name and one of twelve archetypes, such as the Butler or the Night Librarian. If a
+  name is taken, the session seen later gets another one. The pane remembers this, so nobody is renamed afterwards.
 - **Quips:** a fixed set of lines for each archetype and state, shown in italics behind a dashed line. They only use facts
   that the pane knows, such as the current tool or how long it has run. No session said them, and they are never sent
   to one.

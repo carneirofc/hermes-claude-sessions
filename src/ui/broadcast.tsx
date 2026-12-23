@@ -3,7 +3,7 @@ import { Button, Codicon, ConfirmDialog, Textarea, useValue } from '@hermes/plug
 import { useState } from 'react'
 import { backend, errorText, type Session } from '../backend.ts'
 import { personaOf } from '../persona/persona.ts'
-import { $custom } from '../store.ts'
+import { $custom, $names } from '../store.ts'
 import { MiniFace, QuickReplies, withReply } from './bits.tsx'
 import { onSubmitEnter } from './detail.tsx'
 
@@ -18,7 +18,8 @@ export function Broadcast(props: { chosen: Session[]; onSent: (delivered: string
   const [asking, setAsking] = useState<Session[] | null>(null)
   const [outcomes, setOutcomes] = useState<Outcome[]>([])
   const custom = useValue($custom)
-  const name = (s: Session) => `${personaOf(s.id, custom[s.id]).name} (${s.name})`
+  const names = useValue($names)
+  const name = (s: Session) => `${personaOf(s.id, custom[s.id], names[s.id]).name} (${s.name})`
   const count = (n: number) => `${n} session${n === 1 ? '' : 's'}`
 
   const ask = () => {

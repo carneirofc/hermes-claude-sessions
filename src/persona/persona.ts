@@ -18,9 +18,19 @@ export interface Persona {
   faceSeed: string
 }
 
-export function personaOf(id: string, custom: Custom = {}): Persona {
+/** The names of an ID, best first. Only a character whose name is taken moves on from the first. */
+function generatedName(id: string, choice: number): string {
+  const again = choice ? `-${choice}` : ''
+  return `${pick(id, `given${again}`, GIVEN)} ${pick(id, `family${again}`, FAMILY)}`
+}
+
+/** Names that differ only in case look the same. */
+export const nameKey = (name: string): string => name.trim().toLowerCase()
+
+/** `choice`: which generated name the character has, see `settleNames`. */
+export function personaOf(id: string, custom: Custom = {}, choice = 0): Persona {
   return {
-    name: custom.name || `${pick(id, 'given', GIVEN)} ${pick(id, 'family', FAMILY)}`,
+    name: custom.name || generatedName(id, choice),
     archetype: ARCHETYPES.find((a) => a.id === custom.archetype) ?? pick(id, 'archetype', ARCHETYPES),
     faceSeed: custom.face ? `${id}#${custom.face}` : id,
   }
