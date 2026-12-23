@@ -64,6 +64,15 @@ test('a waiting session says what it needs, as precisely as the data allows', ()
   assert.equal(text({ question }), question)
   assert.equal(text({ waitingFor: 'permission to run Bash', question }), 'Needs: permission to run Bash')
   assert.equal(text({ waitingFor: 'input needed' }), 'Needs your input')
+
+  const prompt = 'permission prompt'
+  const bash = { ...asked('Bash'), what: 'Create a file' }
+  assert.equal(text({ waitingFor: prompt, activity: bash }), 'Needs permission: Bash: Create a file')
+  assert.equal(text({ waitingFor: prompt, activity: asked('ExitPlanMode') }), 'Wants its plan approved')
+  // With several calls open, or one that just ended, nobody can tell which it is about.
+  assert.equal(text({ waitingFor: prompt, activity: { ...bash, parallel: 2 } }), 'Needs your permission')
+  assert.equal(text({ waitingFor: prompt, activity: { ...bash, running: false } }), 'Needs your permission')
+  assert.equal(text({ waitingFor: prompt }), 'Needs your permission')
   // A backend that doesn't send the question yet.
   assert.equal(text({ waitingFor: 'input needed', activity: asked('AskUserQuestion') }), 'Asked you a question')
   assert.equal(text({ waitingFor: 'Input needed', activity: asked('ExitPlanMode') }), 'Wants its plan approved')

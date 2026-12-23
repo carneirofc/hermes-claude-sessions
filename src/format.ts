@@ -1,5 +1,5 @@
 /** Turning facts into short text. Nothing here invents a fact. */
-import type { Session, Subagent } from './backend.ts'
+import type { Activity, Session, Subagent } from './backend.ts'
 
 export function duration(ms: number): string {
   const minutes = Math.floor(ms / 60_000)
@@ -78,8 +78,10 @@ export function toolServer(tool: string): string | null {
 
 const target = (what: string): string => (/^[~/][^\s]*$/.test(what) ? baseName(what) : what)
 
+const callText = ({ tool, what }: Activity): string => [toolName(tool), target(what)].filter(Boolean).join(': ')
+
 /** What Claude Code reports when it has nothing more precise to say. */
-const GENERIC_WAIT = /^(?:user )?input (?:is )?(?:needed|required)$/i
+const GENERIC_WAIT = /^(?:(?:user )?input (?:is )?(?:needed|required)|permission prompt)$/i
 
 /** The reason a session gives for waiting, when it says more than that it waits. */
 export const waitReason = ({ waitingFor }: Partial<Session>): string | null =>
@@ -95,12 +97,15 @@ export function activityText(s: Pick<Session, 'state' | 'activity'> & Partial<Se
     if (s.question) return s.question
     if (activity?.tool === 'AskUserQuestion') return 'Asked you a question'
     if (activity?.tool === 'ExitPlanMode') return 'Wants its plan approved'
-    return 'Needs your input'
+    if (s.waitingFor?.trim().toLowerCase() !== 'permission prompt') return 'Needs your input'
+    // With several calls open there is no telling which one it asks about.
+    if (!activity?.running || activity.parallel > 1) return 'Needs your permission'
+    return `Needs permission: ${callText(activity)}`
   }
   if (state === 'error') return s.error ?? 'The last request failed'
   if (state === 'finished') return s.lastActivity ? `Last active ${ago(s.lastActivity, now)}` : 'No longer running'
   if (activity) {
-    const text = [toolName(activity.tool), target(activity.what)].filter(Boolean).join(': ')
+    const text = callText(activity)
     const others = activity.parallel > 1 ? ` (+${activity.parallel - 1} more)` : ''
     return activity.running ? text + others : `Just finished ${text}`
   }

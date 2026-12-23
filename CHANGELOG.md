@@ -9,7 +9,9 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 - Claude's text in the feed is drawn as Markdown: headings, emphasis, code, lists and tables. Links are shown as text with
   their address, and images are never loaded.
 - A session that waits on a question shows the question on its card, and the options in the detail view. A plan that waits
-  for approval is shown too. Both are only to read: you answer in the session itself.
+  for approval is shown too. Both are only to read: you answer in the session itself. Terminal sessions only write them to
+  disk once answered, so those just say that they need you.
+- A session at a permission prompt says which tool call it is about.
 - The feed marks where the day changes.
 
 ### Changed

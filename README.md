@@ -114,8 +114,10 @@ Your changes to a character stay in the pane's own storage. The real session nam
 
 - **The formats are undocumented.** The pane reads Claude Code's session registry, transcripts and inbox sockets. An
   update may change them, and details may then go missing or messages fail.
-- **"Waiting for you" is partly a guess.** It is certain when Claude asks a question or presents a plan. Permission
-  prompts are only recognised if the registry reports them.
+- **"Waiting for you" comes from the session registry.** Questions, plans and permission prompts are all recognised, as far as
+  Claude Code reports them there.
+- **The question or plan itself is not always shown.** In a terminal, Claude Code only writes it to disk once you have
+  answered, so the pane can only say that the session needs you. The Claude desktop app writes it while it still waits.
 - **"Building" is recognised from the command**, such as `make` or `pnpm build`, unless you configure a build lock.
 - **Context is shown in tokens, not as a percentage**, because the size of the context window is not on disk.
 - **Finished means no longer running.** It does not mean the work succeeded.
