@@ -119,6 +119,34 @@ test('a question from a moment ago is not shown once the session moves on', asyn
   assert.equal(all('.cs-asking').length, 0)
 })
 
+const chips = () =>
+  Object.fromEntries(
+    all('.cs-filters .cs-chip').map((c) => {
+      const count = c.querySelector('.cs-count')?.textContent ?? ''
+      return [c.textContent?.slice(0, -count.length), Number(count)]
+    }),
+  )
+const listed = () => all('.cs-card, .cs-row').length
+
+test('every filter shows as many sessions as it says', async () => {
+  await start()
+  assert.equal(chips().All, SESSIONS.length + FINISHED.length)
+  for (const [label, count] of Object.entries(chips())) {
+    await click(new RegExp(`^${label}`))
+    assert.equal(listed(), count, label)
+  }
+  // Finished sessions can't get a message, so they are neither shown nor counted while picking.
+  await click('Message several sessions')
+  assert.deepEqual([chips().All, chips().Finished, listed()], [SESSIONS.length, undefined, SESSIONS.length])
+  assert.equal(all('.cs-filters .cs-chip[aria-pressed=true]')[0]?.textContent, `All${SESSIONS.length}`)
+  assert.match(all('.cs-bar strong')[0]?.textContent ?? '', new RegExp(`^${SESSIONS.length} running$`))
+})
+
+test('the finished list admits that it was cut', async () => {
+  await start({ '/finished': { sessions: FINISHED, hours: 48, cut: true } })
+  assert.match(text(), /latest 4 in the last 48 hours, read-only/)
+})
+
 test('a name that is also the folder is there once', async () => {
   await start({ '/finished': { sessions: [{ ...FINISHED[0], name: 'lamp', cwd: '/work/lamp' }], hours: 48 } })
   assert.equal(all('.cs-row')[0]?.textContent?.split('lamp').length, 2)

@@ -10,6 +10,7 @@ import {
   branchName,
   dayLabel,
   duration,
+  finishedRange,
   folderName,
   modelName,
   quipFacts,
@@ -135,6 +136,15 @@ test('tool names read well', () => {
   assert.deepEqual([toolName('mcp__desk__update_plan'), toolServer('mcp__desk__update_plan')], ['update_plan', 'desk'])
   assert.deepEqual([toolName('Bash'), toolServer('Bash')], ['Bash', null])
   assert.equal(toolServer('mcp__0a1b2c3d-1111-4222-8333-444455556666__search'), null, 'an ID says nothing')
+})
+
+test('the finished list says how much of the time it covers', () => {
+  assert.equal(finishedRange(20, 48, true), 'latest 20 in the last 48 hours')
+  assert.equal(finishedRange(7, 48, false), 'last 48 hours')
+  assert.equal(finishedRange(7, 1, false), 'last hour')
+  assert.equal(finishedRange(1, 1, true), 'latest 1 in the last hour')
+  // An older backend doesn't say whether it stopped early, so neither does the pane.
+  assert.equal(finishedRange(20, 48, undefined), 'from the last 48 hours')
 })
 
 test('a detached HEAD is not a branch called HEAD', () => {

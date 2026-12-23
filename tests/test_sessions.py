@@ -249,6 +249,29 @@ def test_finished_sessions_are_recent_and_not_running(machine, client):
     assert len(client.get("finished").json()["sessions"]) == 1
 
 
+def test_the_finished_list_says_when_it_was_cut(machine, client):
+    def finished(limit: int) -> tuple[int, bool]:
+        (machine.root / "settings.json").write_text(json.dumps({"finished_limit": limit}))
+        answer = client.get("finished").json()
+        return len(answer["sessions"]), answer["cut"]
+
+    assert finished(3) == (0, False)
+    for n in range(3):
+        machine.transcript(str(uuid.uuid4()), text("bye"), age=600 + n)
+    machine.transcript(str(uuid.uuid4()), text("too old"), age=72 * 3600)
+    # Nobody answered here, so it would not be listed either way.
+    machine.transcript(str(uuid.uuid4()), prompt("hello?"), age=900)
+    assert finished(3) == (3, False)
+    assert finished(2) == (2, True)
+
+
+def test_a_search_that_gave_up_counts_as_cut(machine, client):
+    (machine.root / "settings.json").write_text('{"finished_limit": 1}')
+    for n in range(4):
+        machine.transcript(str(uuid.uuid4()), prompt("hello?"), age=600 + n)
+    assert client.get("finished").json()["cut"] is True
+
+
 def test_finished_sessions_can_be_read_but_not_acted_on(machine, client):
     session = str(uuid.uuid4())
     machine.transcript(session, text("bye"), age=600)

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { Session } from '../backend.ts'
 import { arrange, found, GROUP_LABELS, GROUPS, type Group, inGroup } from '../cast.ts'
 import { Face } from '../faces/face.tsx'
-import { activityText, folderName } from '../format.ts'
+import { activityText, finishedRange, folderName } from '../format.ts'
 import { personaOf } from '../persona/persona.ts'
 import { needsYou } from '../states.ts'
 import { $custom, $names, $settings } from '../store.ts'
@@ -110,30 +110,35 @@ export function Cast(props: {
   sessions: Session[]
   finished: Session[]
   hours: number
+  cut: boolean | undefined
   current: string | null
   selection: Selection | null
   onOpen: (id: string) => void
 }) {
-  const [group, setGroup] = useState<Group>('all')
+  const [chosen, setGroup] = useState<Group>('all')
   const [search, setSearch] = useState('')
   const custom = useValue($custom)
   const names = useValue($names)
   const settings = useValue($settings)
 
-  const everyone = [...props.sessions, ...props.finished]
+  // A finished session can't get a message, so it is no choice while picking who should.
+  const withFinished = settings.finished && !props.selection
+  const finished = withFinished ? props.finished : []
+  const group = chosen === 'finished' && !withFinished ? 'all' : chosen
+  const everyone = [...props.sessions, ...finished]
   const count = (g: Group) => everyone.filter((s) => inGroup(g, s)).length
   const waiting = props.sessions.filter((s) => needsYou(s.state)).length
-  const options = GROUPS.filter((g) => g !== 'finished' || settings.finished).map((g) => ({
+  const options = GROUPS.filter((g) => g !== 'finished' || withFinished).map((g) => ({
     id: g,
     label: GROUP_LABELS[g],
-    count: g === 'all' ? props.sessions.length : count(g),
+    count: count(g),
     alert: g === 'needs' && waiting > 0,
   }))
   const query = search.trim()
   const show = (s: Session) =>
     inGroup(group, s) && (!query || found(query, s, personaOf(s.id, custom[s.id], names[s.id])))
   const live = arrange(props.sessions.filter(show), custom)
-  const done = props.finished.filter(show)
+  const done = finished.filter(show)
   const Item = settings.layout === 'grid' ? Card : Row
   const item = (s: Session) => ({
     session: s,
@@ -172,10 +177,10 @@ export function Cast(props: {
             description={everyone.length ? 'Try another word or filter.' : 'They appear here as soon as one starts.'}
           />
         )}
-        {done.length > 0 && !props.selection && (
+        {done.length > 0 && (
           <section className="cs-finished">
             <h3>
-              Recently finished <span>last {props.hours} hours, read-only</span>
+              Recently finished <span>{finishedRange(finished.length, props.hours, props.cut)}, read-only</span>
             </h3>
             <div className="cs-list">
               {done.map((s) => (

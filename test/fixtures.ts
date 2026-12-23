@@ -235,7 +235,7 @@ export function fakeRest(overrides: Record<string, unknown> = {}) {
       return value
     }
     if (path === '/sessions') return { api: 2, sessions: SESSIONS, warning: null }
-    if (path === '/finished') return { sessions: FINISHED, hours: 48 }
+    if (path === '/finished') return { sessions: FINISHED, hours: 48, cut: true }
     if (path.endsWith('/detail') && path.includes(id(24))) {
       return { ...DETAIL, todos: [], subagents: [], asking: ASKING }
     }

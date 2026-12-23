@@ -23,6 +23,8 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 - Two sessions no longer get the same generated name. The one that was seen later gets another, and keeps it.
 - A folder that only repeats the session's name is not printed a second time.
 - A detached HEAD is shown as "detached", with an explanation on hover, instead of as a branch called HEAD.
+- The finished list says when it was cut, as in "latest 20 in the last 48 hours". The All filter counts the finished
+  sessions it shows, and the title counts the running ones.
 
 ## [2.0.0]
 

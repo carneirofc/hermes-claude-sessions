@@ -816,14 +816,18 @@ def list_finished() -> dict:
         if FINISHED_GRACE_S <= now - modified <= settings["finished_hours"] * 3600:
             recent.append((modified, path))
     recent.sort(reverse=True)
+    limit = settings["finished_limit"]
     rows: list[dict] = []
-    for modified, path in recent[: settings["finished_limit"] * 3]:
-        if len(rows) >= settings["finished_limit"]:
-            break
+    # Not every transcript is worth a row, so look at some more than the limit, but not at all of them.
+    cut = len(recent) > limit * 3
+    for modified, path in recent[: limit * 3]:
         row = _finished_row(path, modified)
+        if row and len(rows) >= limit:
+            cut = True
+            break
         if row:
             rows.append(row)
-    return {"sessions": rows, "hours": settings["finished_hours"]}
+    return {"sessions": rows, "hours": settings["finished_hours"], "cut": cut}
 
 
 @router.get("/sessions/{session_id}/detail")

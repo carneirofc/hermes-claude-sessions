@@ -98,6 +98,7 @@ export function Pane({ copy }: { copy: (text: string) => Promise<boolean> }) {
               sessions={sessions}
               finished={finished}
               hours={past.data?.hours ?? 0}
+              cut={past.data?.cut}
               current={open?.id ?? null}
               selection={chosen && { ids: chosen, toggle }}
               onOpen={show}
@@ -128,7 +129,7 @@ export function Pane({ copy }: { copy: (text: string) => Promise<boolean> }) {
       >
         {castVisible && running.data && (
           <div className="cs-bar">
-            <strong>{sessions.length === 1 ? '1 session' : `${sessions.length} sessions`}</strong>
+            <strong>{sessions.length} running</strong>
             <span className="cs-gap" />
             <IconButton
               icon={settings.layout === 'grid' ? 'list-unordered' : 'layout'}

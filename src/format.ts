@@ -40,6 +40,13 @@ export function dayLabel(at: string | null, now: number): string {
   return day.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short', year })
 }
 
+/** What the list of finished sessions covers. `cut`: it stopped before the time was up. */
+export function finishedRange(count: number, hours: number, cut: boolean | undefined): string {
+  const range = hours === 1 ? 'last hour' : `last ${hours} hours`
+  if (cut) return `latest ${count} in the ${range}`
+  return cut === undefined ? `from the ${range}` : range
+}
+
 export const tokens = (n: number): string =>
   n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)}k` : `${(n / 1e6).toFixed(1)}M`
 

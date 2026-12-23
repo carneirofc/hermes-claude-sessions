@@ -143,13 +143,20 @@ export interface SessionList {
   sessions: Session[]
 }
 
+export interface FinishedList {
+  sessions: Session[]
+  hours: number
+  /** There are more within `hours` than were sent. Absent from older backends. */
+  cut?: boolean
+}
+
 export const backend = {
   async sessions(): Promise<SessionList> {
     const list = await call<SessionList>('/sessions')
     return { ...list, sessions: list.sessions.map(normalise) }
   },
-  async finished(): Promise<{ sessions: Session[]; hours: number }> {
-    const list = await call<{ sessions: Session[]; hours: number }>('/finished')
+  async finished(): Promise<FinishedList> {
+    const list = await call<FinishedList>('/finished')
     return { ...list, sessions: list.sessions.map(normalise) }
   },
   detail: (id: string) => call<Detail>(`/sessions/${id}/detail`),
