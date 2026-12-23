@@ -18,6 +18,7 @@ import pwd
 import re
 import socket
 import stat
+import struct
 import subprocess
 import threading
 import time
@@ -964,6 +965,10 @@ def send_message(session_id: str, note: Note) -> dict:
         with socket.socket(socket.AF_UNIX) as conn:
             conn.settimeout(5)
             conn.connect(str(path))
+            # The path may have been replaced since it was checked, so ask who is really listening.
+            _, peer, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            if peer != UID:
+                raise HTTPException(409, "This session's inbox failed a safety check.")
             conn.sendall(json.dumps(frame).encode() + b"\n")
     except OSError as exc:
         raise HTTPException(502, f"The session did not accept the message: {exc.strerror or exc}") from exc

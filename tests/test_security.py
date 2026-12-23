@@ -2,6 +2,7 @@
 
 import json
 import os
+import socket
 import threading
 import time
 
@@ -217,6 +218,25 @@ def test_linked_subagents_and_tasks_are_not_read(machine, client):
 
 
 # -- the inbox socket ----------------------------------------------------------
+
+
+def test_the_process_behind_the_inbox_must_be_ours(machine, client, monkeypatch):
+    """The path is checked first, but it may be another socket by the time we connect."""
+    path, server = machine.inbox()
+
+    class Swapped(socket.socket):
+        def getsockopt(self, level, option, *size):
+            if (level, option) == (socket.SOL_SOCKET, socket.SO_PEERCRED):
+                pid, uid, gid = machine.api.struct.unpack("3i", super().getsockopt(level, option, *size))
+                return machine.api.struct.pack("3i", pid, uid + 1, gid)
+            return super().getsockopt(level, option, *size)
+
+    monkeypatch.setattr(machine.api.socket, "socket", Swapped)
+    answer = client.post(f"sessions/{machine.session(messagingSocketPath=path)}/message", json={"text": "private"})
+    assert (answer.status_code, "safety" in answer.json()["detail"]) == (409, True)
+    conn, _ = server.accept()
+    with conn:
+        assert conn.recv(100) == b""
 
 
 def test_an_impossible_socket_path_is_refused(machine, client):
