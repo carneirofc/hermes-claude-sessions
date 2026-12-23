@@ -7,6 +7,7 @@ import { addNewest, addOlder, EMPTY, matches, toolCall } from '../src/feed.ts'
 import {
   activityText,
   ago,
+  branchName,
   duration,
   folderName,
   modelName,
@@ -133,6 +134,14 @@ test('tool names read well', () => {
   assert.deepEqual([toolName('mcp__desk__update_plan'), toolServer('mcp__desk__update_plan')], ['update_plan', 'desk'])
   assert.deepEqual([toolName('Bash'), toolServer('Bash')], ['Bash', null])
   assert.equal(toolServer('mcp__0a1b2c3d-1111-4222-8333-444455556666__search'), null, 'an ID says nothing')
+})
+
+test('a detached HEAD is not a branch called HEAD', () => {
+  assert.equal(branchName('HEAD'), 'detached')
+  assert.equal(branchName('feat/HEAD'), 'feat/HEAD')
+  assert.equal(branchName(null), null)
+  const s = normalise({ id: 'x', branch: 'HEAD' })
+  assert.ok(found('detached', s, personaOf('x')))
 })
 
 test('a folder is left out when it only repeats the name', () => {

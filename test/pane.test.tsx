@@ -126,6 +126,19 @@ test('a name that is also the folder is there once', async () => {
   assert.equal(card?.textContent?.split('chess-clock').length, 2)
 })
 
+test('a detached HEAD is explained', async () => {
+  await start({
+    '/detail': DETAIL,
+    '/events': { events: [] },
+    '/finished': { sessions: [], hours: 1 },
+    '/sessions': { api: 2, sessions: [{ ...SESSIONS[0], branch: 'HEAD' }] },
+  })
+  await open('tide-table-parser')
+  const fact = all('.cs-facts div').find((d) => d.textContent?.startsWith('Branch'))
+  assert.equal(fact?.textContent, 'Branchdetached')
+  assert.match(fact?.title ?? '', /not on a branch/)
+})
+
 test('quips are marked as flavour and can be turned off', async () => {
   await start()
   assert.equal(all('.cs-quip').length, SESSIONS.length)

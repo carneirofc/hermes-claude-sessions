@@ -39,6 +39,9 @@ export function folderName({ name, cwd }: Pick<Session, 'name' | 'cwd'>): string
   return folder === name ? null : folder
 }
 
+/** Git calls it HEAD when no branch is checked out. */
+export const branchName = (branch: string | null): string | null => (branch === 'HEAD' ? 'detached' : branch)
+
 /** claude-sonnet-4-5-20250929 -> sonnet 4.5 */
 export function modelName(model: string): string {
   const short = model.replace(/^claude-/, '').replace(/-20\d{6}$/, '')

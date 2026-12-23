@@ -1,5 +1,6 @@
 /** Ordering and filtering the cast. */
 import type { Session } from './backend.ts'
+import { branchName } from './format.ts'
 import type { Custom, Persona } from './persona/persona.ts'
 import { isBusy, needsYou, STATE_LABELS } from './states.ts'
 
@@ -24,7 +25,7 @@ export function inGroup(group: Group, { state }: Session): boolean {
 
 /** Every word must appear in the character's name, session name, folder, branch or state. */
 export function found(search: string, s: Session, persona: Persona): boolean {
-  const text = [persona.name, s.name, s.cwd, s.branch, STATE_LABELS[s.state]].join(' ').toLowerCase()
+  const text = [persona.name, s.name, s.cwd, branchName(s.branch), STATE_LABELS[s.state]].join(' ').toLowerCase()
   return search
     .toLowerCase()
     .split(/\s+/)

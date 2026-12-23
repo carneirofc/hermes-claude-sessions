@@ -12,7 +12,7 @@ import {
   type Subagent,
 } from '../backend.ts'
 import { Face } from '../faces/face.tsx'
-import { activityText, ago, duration, modelName, tokens, waitReason } from '../format.ts'
+import { activityText, ago, branchName, duration, modelName, tokens, waitReason } from '../format.ts'
 import { ARCHETYPES } from '../persona/archetypes.ts'
 import type { Custom, Persona } from '../persona/persona.ts'
 import { STATE_LABELS } from '../states.ts'
@@ -245,7 +245,13 @@ function Facts({ session, detail }: { session: Session; detail: DetailData | und
   const done = session.state === 'finished'
   const facts: [string, ReactNode, string?][] = [
     ['Model', session.model && modelName(session.model), session.model ?? undefined],
-    ['Branch', session.branch, session.branch ?? undefined],
+    [
+      'Branch',
+      branchName(session.branch),
+      session.branch === 'HEAD'
+        ? 'Detached HEAD: a commit is checked out directly, so the session is not on a branch.'
+        : (session.branch ?? undefined),
+    ],
     [
       done ? 'Ran for' : 'Running for',
       session.startedAt && duration((done && session.lastActivity ? session.lastActivity : now) - session.startedAt),

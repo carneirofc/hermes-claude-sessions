@@ -100,7 +100,7 @@ export const SESSIONS: Session[] = [
     lastActivity: NOW - 200 * MIN,
     canPause: false,
   }),
-  session(119, 'bicycle-routes', 'routes', { state: 'working', since: NOW - 3 * MIN, branch: 'spike/elevation' }),
+  session(119, 'bicycle-routes', 'routes', { state: 'working', since: NOW - 3 * MIN, branch: 'HEAD' }),
 ]
 
 const ended = (n: number, name: string, folder: string, minutes: number, patch: Partial<Session> = {}) =>
