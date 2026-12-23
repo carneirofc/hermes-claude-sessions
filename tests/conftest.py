@@ -1,7 +1,7 @@
 """A fake machine: registry, transcripts, /proc, cgroups and inbox sockets in a temp folder.
 
 Nothing here can reach a real session. Every path the backend reads is replaced, and
-``systemctl`` is never run.
+``systemctl`` is never run. ``scripts/dast_target.py`` serves the same machine to the scanners.
 """
 
 from __future__ import annotations
@@ -23,6 +23,25 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 SOURCE = Path(__file__).parent.parent / "plugin/dashboard/plugin_api.py"
+
+
+def load_api(root: Path):
+    """A fresh copy of the backend that finds everything below ``root`` and can't start a process."""
+    spec = importlib.util.spec_from_file_location("claude_sessions_api", SOURCE)
+    api = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = api
+    spec.loader.exec_module(api)
+    api.CLAUDE = root / "claude"
+    api.PROC = root / "proc"
+    api.CGROUPS = root / "cgroup"
+    api.RUNTIME = root / "run"
+    api.SETTINGS = root / "settings.json"
+
+    def no_systemctl(*args, **kwargs):
+        raise AssertionError("something reached subprocess.run without replacing it")
+
+    api.subprocess = type("Fake", (), {"run": staticmethod(no_systemctl), "TimeoutExpired": TimeoutError})
+    return api
 
 
 def stamp(seconds_ago: float = 0) -> str:
@@ -108,25 +127,10 @@ def prompt(value: str) -> dict:
 
 
 @pytest.fixture
-def machine(monkeypatch):
+def machine():
     # AF_UNIX paths are short, so this can't be pytest's long tmp_path.
     root = Path(tempfile.mkdtemp(prefix="cs-"))
-    spec = importlib.util.spec_from_file_location("claude_sessions_api", SOURCE)
-    api = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = api
-    spec.loader.exec_module(api)
-    monkeypatch.setattr(api, "CLAUDE", root / "claude")
-    monkeypatch.setattr(api, "PROC", root / "proc")
-    monkeypatch.setattr(api, "CGROUPS", root / "cgroup")
-    monkeypatch.setattr(api, "SETTINGS", root / "settings.json")
-
-    def no_systemctl(*args, **kwargs):
-        raise AssertionError("a test reached subprocess.run without replacing it")
-
-    monkeypatch.setattr(
-        api, "subprocess", type("Fake", (), {"run": staticmethod(no_systemctl), "TimeoutExpired": TimeoutError})
-    )
-    fake = Machine(root, api)
+    fake = Machine(root, load_api(root))
     yield fake
     for server in fake.sockets:
         server.close()
