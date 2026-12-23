@@ -145,6 +145,7 @@ const SHOTS: Shot[] = [
   },
   { name: 'markdown', height: 1300, steps: showAll },
   { name: 'markdown-wide', width: 1150, height: 1300, steps: showAll },
+  { name: 'cast-tall', height: 1500 },
   { name: 'finished', steps: open('seed-catalogue') },
   { name: 'broadcast', steps: select },
   {

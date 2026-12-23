@@ -33,6 +33,12 @@ export const tokens = (n: number): string =>
 
 export const baseName = (path: string): string => path.replace(/\/+$/, '').split('/').pop() || path
 
+/** The folder a session runs in. Null when it is unknown, or only repeats the session's name. */
+export function folderName({ name, cwd }: Pick<Session, 'name' | 'cwd'>): string | null {
+  const folder = cwd ? baseName(cwd) : null
+  return folder === name ? null : folder
+}
+
 /** claude-sonnet-4-5-20250929 -> sonnet 4.5 */
 export function modelName(model: string): string {
   const short = model.replace(/^claude-/, '').replace(/-20\d{6}$/, '')

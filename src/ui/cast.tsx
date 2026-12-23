@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { Session } from '../backend.ts'
 import { arrange, found, GROUP_LABELS, GROUPS, type Group, inGroup } from '../cast.ts'
 import { Face } from '../faces/face.tsx'
-import { activityText, baseName } from '../format.ts'
+import { activityText, folderName } from '../format.ts'
 import { personaOf } from '../persona/persona.ts'
 import { needsYou } from '../states.ts'
 import { $custom, $names, $settings } from '../store.ts'
@@ -59,6 +59,7 @@ function Card(props: ItemProps) {
   const { session } = props
   const now = useNow()
   const { persona, pinned, picked, button } = useItem(props)
+  const folder = folderName(session)
   return (
     <button {...button} className={`cs-card cs-is-${session.state}`}>
       <span className="cs-card-top">
@@ -69,7 +70,7 @@ function Card(props: ItemProps) {
             {pinned && <Codicon name="pinned" size={11} />}
           </span>
           <span className="cs-real">{session.name}</span>
-          <span className="cs-folder">{session.cwd ? baseName(session.cwd) : 'Unknown folder'}</span>
+          {(folder || !session.cwd) && <span className="cs-folder">{folder ?? 'Unknown folder'}</span>}
         </span>
         {props.selection && <Tick on={picked} />}
       </span>
@@ -84,6 +85,7 @@ function Row(props: ItemProps) {
   const { session } = props
   const now = useNow()
   const { persona, pinned, picked, button } = useItem(props)
+  const folder = folderName(session)
   return (
     <button {...button} className={`cs-row cs-is-${session.state}`}>
       {props.selection && <Tick on={picked} />}
@@ -95,7 +97,7 @@ function Row(props: ItemProps) {
           <span className="cs-real-inline">{session.name}</span>
         </span>
         <span className="cs-row-activity">
-          {session.cwd ? `${baseName(session.cwd)} · ` : ''}
+          {folder ? `${folder} · ` : ''}
           {activityText(session, now)}
         </span>
       </span>

@@ -4,7 +4,17 @@ import { test } from 'node:test'
 import { type FeedEvent, normalise } from '../src/backend.ts'
 import { arrange, found, inGroup } from '../src/cast.ts'
 import { addNewest, addOlder, EMPTY, matches, toolCall } from '../src/feed.ts'
-import { activityText, ago, duration, modelName, quipFacts, tokens, toolName, toolServer } from '../src/format.ts'
+import {
+  activityText,
+  ago,
+  duration,
+  folderName,
+  modelName,
+  quipFacts,
+  tokens,
+  toolName,
+  toolServer,
+} from '../src/format.ts'
 import { personaOf } from '../src/persona/persona.ts'
 import { $custom, $settings, DEFAULTS, loadStore, setCustom } from '../src/store.ts'
 import { NOW, SESSIONS } from './fixtures.ts'
@@ -123,6 +133,12 @@ test('tool names read well', () => {
   assert.deepEqual([toolName('mcp__desk__update_plan'), toolServer('mcp__desk__update_plan')], ['update_plan', 'desk'])
   assert.deepEqual([toolName('Bash'), toolServer('Bash')], ['Bash', null])
   assert.equal(toolServer('mcp__0a1b2c3d-1111-4222-8333-444455556666__search'), null, 'an ID says nothing')
+})
+
+test('a folder is left out when it only repeats the name', () => {
+  assert.equal(folderName(normalise({ id: 'x', name: 'chess-clock', cwd: '/work/chess-clock/' })), null)
+  assert.equal(folderName(normalise({ id: 'x', name: 'chess', cwd: '/work/chess-clock' })), 'chess-clock')
+  assert.equal(folderName(normalise({ id: 'x', name: 'chess' })), null)
 })
 
 test('the feed joins overlapping pages', () => {

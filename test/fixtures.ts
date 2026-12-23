@@ -116,7 +116,7 @@ const ended = (n: number, name: string, folder: string, minutes: number, patch: 
   })
 
 export const FINISHED: Session[] = [
-  ended(201, 'lighthouse-lamp', 'lighthouse', 38),
+  ended(201, 'lighthouse-lamp', 'lighthouse-lamp', 38),
   ended(214, 'crossword-solver', 'crossword', 130),
   ended(226, 'seed-catalogue', 'seeds', 610, { error: 'API Error: connection closed' }),
   ended(233, 'tram-timetable', 'trams', 1500),

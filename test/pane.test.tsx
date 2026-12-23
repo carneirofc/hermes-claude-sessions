@@ -6,7 +6,7 @@ import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import plugin from '../src/index.tsx'
 import { personaOf } from '../src/persona/persona.ts'
-import { ASKING, DETAIL, fakeRest, SESSIONS } from './fixtures.ts'
+import { ASKING, DETAIL, FINISHED, fakeRest, SESSIONS } from './fixtures.ts'
 import { notices, paneVisible } from './sdk.tsx'
 
 let root: Root
@@ -117,6 +117,13 @@ test('a question from a moment ago is not shown once the session moves on', asyn
   await start({ '/detail': { ...DETAIL, asking: ASKING } })
   await open('tide-table-parser')
   assert.equal(all('.cs-asking').length, 0)
+})
+
+test('a name that is also the folder is there once', async () => {
+  await start({ '/finished': { sessions: [{ ...FINISHED[0], name: 'lamp', cwd: '/work/lamp' }], hours: 48 } })
+  assert.equal(all('.cs-row')[0]?.textContent?.split('lamp').length, 2)
+  const card = all('.cs-card').find((c) => c.textContent?.includes('chess-clock'))
+  assert.equal(card?.textContent?.split('chess-clock').length, 2)
 })
 
 test('quips are marked as flavour and can be turned off', async () => {
