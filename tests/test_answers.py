@@ -35,3 +35,22 @@ def test_a_blank_message_is_refused_like_any_other_invalid_one(machine, client, 
     answer = client.post(f"sessions/{session}/message", json={"text": blank})
     assert answer.status_code == 422
     assert answer.json()["detail"][0]["loc"] == ["body", "text"]
+
+
+def test_every_refusal_is_in_the_schema(machine, client):
+    declared = {
+        (path.rsplit("/", 1)[-1], int(code))
+        for path, methods in client.get("http://test/openapi.json").json()["paths"].items()
+        for operation in methods.values()
+        for code in operation["responses"]
+    }
+    shared, unknown = machine.session(unit="app-desktop.scope"), "0" * 36
+    seen = {(name, client.get(f"sessions/{unknown}/{name}").status_code) for name in ("detail", "events")}
+    seen.add(("entry", client.get(f"sessions/{unknown}/entry", params={"ref": "0.0"}).status_code))
+    for session in (shared, unknown):
+        seen.add(("message", client.post(f"sessions/{session}/message", json={"text": "x"}).status_code))
+        seen.update((verb, client.post(f"sessions/{session}/{verb}").status_code) for verb in ("pause", "resume"))
+    garbage = {"content": b"\xff\xfe{", "headers": {"content-type": "application/json"}}
+    seen.add(("message", client.post(f"sessions/{shared}/message", **garbage).status_code))
+    assert {code for _, code in seen} == {400, 404, 409}
+    assert seen <= declared

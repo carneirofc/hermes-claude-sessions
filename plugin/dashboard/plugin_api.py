@@ -103,6 +103,18 @@ class Note(BaseModel):
     text: Annotated[str, BeforeValidator(_whole)] = Field(min_length=1, max_length=8000, pattern=r"[^\s\x1c-\x1f]")
 
 
+class Problem(BaseModel):
+    detail: str
+
+
+def _problems(reasons: dict[int, str]) -> dict[int | str, dict]:
+    """The errors a route answers with, for its schema. FastAPI adds 422 itself."""
+    return {code: {"model": Problem, "description": reason} for code, reason in reasons.items()}
+
+
+UNKNOWN = _problems({404: "No session with that ID, or nothing at that place in it"})
+
+
 # -- reading what others wrote ------------------------------------------------
 
 
@@ -905,7 +917,7 @@ def list_finished() -> dict:
     return {"sessions": rows, "hours": settings["finished_hours"], "cut": cut}
 
 
-@router.get("/sessions/{session_id}/detail")
+@router.get("/sessions/{session_id}/detail", responses=UNKNOWN)
 def session_detail(session_id: str) -> dict:
     entry, path = _readable(session_id)
     digest = _digest(path) if path else None
@@ -922,14 +934,14 @@ def session_detail(session_id: str) -> dict:
     }
 
 
-@router.get("/sessions/{session_id}/events")
+@router.get("/sessions/{session_id}/events", responses=UNKNOWN)
 def session_events(session_id: str, before: int | None = Query(None, ge=0)) -> dict:
     _, path = _readable(session_id)
     events, older = _page(path, before) if path else ([], None)
     return {"events": events, "older": older}
 
 
-@router.get("/sessions/{session_id}/entry")
+@router.get("/sessions/{session_id}/entry", responses=UNKNOWN)
 def session_entry(session_id: str, ref: str = Query(pattern=r"^[0-9]{1,15}\.[0-9]{1,4}$")) -> dict:
     """The full text of one event, named by the ``ref`` it was listed with."""
     _, path = _readable(session_id)
@@ -949,7 +961,17 @@ def session_entry(session_id: str, ref: str = Query(pattern=r"^[0-9]{1,15}\.[0-9
     return {"text": event["text"], "truncated": event["more"]}
 
 
-@router.post("/sessions/{session_id}/message")
+@router.post(
+    "/sessions/{session_id}/message",
+    responses=_problems(
+        {
+            400: "The body is not text at all",
+            404: "The session is not running",
+            409: "It is paused, or has no inbox that is safe to write to",
+            502: "Its inbox did not take the message",
+        }
+    ),
+)
 def send_message(session_id: str, note: Note) -> dict:
     entry = _find(session_id)
     text = note.text.strip()
@@ -1008,11 +1030,16 @@ def _freezer(session_id: str, verb: str) -> dict:
     return {"ok": True, "paused": _frozen(cgroup)}
 
 
-@router.post("/sessions/{session_id}/pause")
+FREEZER = _problems(
+    {404: "The session is not running", 409: "It shares its unit with another app", 502: "systemctl failed"}
+)
+
+
+@router.post("/sessions/{session_id}/pause", responses=FREEZER)
 def pause(session_id: str) -> dict:
     return _freezer(session_id, "freeze")
 
 
-@router.post("/sessions/{session_id}/resume")
+@router.post("/sessions/{session_id}/resume", responses=FREEZER)
 def resume(session_id: str) -> dict:
     return _freezer(session_id, "thaw")
