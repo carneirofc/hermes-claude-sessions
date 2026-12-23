@@ -45,6 +45,12 @@ SMALL_TAIL_BYTES = 200_000  # finished sessions and subagents
 HEAD_BYTES = 64_000
 ENTRY_BYTES = 4_000_000
 ENTRY_CHARS = 200_000
+FILE_BYTES = 1_000_000  # registry entries, tasks and settings
+MAX_DEPTH = 100
+MAX_NUMBER = 2**53  # more than this is not exact in the pane
+NAME_CHARS = 200
+PATH_CHARS = 4096
+MAX_OPEN = 200
 TEXT_CHARS = 4000
 MAX_EVENTS = 80
 MAX_SUBAGENTS = 24
@@ -69,7 +75,7 @@ SUMMARY_KEYS = ("description", "file_path", "notebook_path", "pattern", "command
 NAME_KEYS = ("title", "name", "subject", "summary", "skill", "topic", "prompt", "id")
 SECRET_KEY = re.compile(r"token|secret|passw|passphrase|pwd|credential|auth|cookie|bearer|private|key", re.I)
 BUILD_COMMAND = re.compile(
-    r"(?:^|[;&|(]\s*|\n\s*)(?:\w+=\S*\s+)*(?:time\s+)?"
+    r"(?:^|[;&|(]\s*|\n[^\S\n]*)(?:\w+=\S*\s+)*(?:time\s+)?"
     r"(?:make|ninja|gradle|\./gradlew|mvn|msbuild|webpack|tsc"
     r"|cmake\s+--build|(?:cargo|go|dotnet|bazel|vite|next|docker(?:\s+compose|\s+buildx)?)\s+build|meson\s+compile"
     r"|(?:pnpm|npm|yarn|bun)(?:\s+run)?\s+build[\w:-]*)(?=\s|$|[;&|)])"
@@ -78,6 +84,40 @@ BUILD_COMMAND = re.compile(
 
 class Note(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
+
+
+# -- reading what others wrote ------------------------------------------------
+
+
+def _loads(raw: bytes) -> object:
+    """JSON that this program did not write. None when it is broken, or nested too deeply to handle safely."""
+    try:
+        value = json.loads(raw)
+        if b"\\ud" in raw or b"\\uD" in raw or b"\xed" in raw:
+            # It may hold half an emoji, which JavaScript leaves when it cuts text, and which can't be sent as UTF-8.
+            value = json.loads(json.dumps(value, ensure_ascii=False).encode(errors="replace"))
+    except (ValueError, RecursionError):
+        return None
+    level = [value]
+    for _ in range(MAX_DEPTH):
+        level = [c for v in level if isinstance(v, (dict, list)) for c in (v.values() if isinstance(v, dict) else v)]
+        if not level:
+            return value
+    return None
+
+
+def _dict(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _number(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_NUMBER else None
+
+
+def _cut(value: object, limit: int) -> str:
+    """Text of at most ``limit`` characters, with a mark where it was cut. Empty for anything else."""
+    text = value.strip() if isinstance(value, str) else ""
+    return text if len(text) <= limit else f"{text[: limit - 1]}…"
 
 
 # -- settings and small cached files -----------------------------------------
@@ -95,8 +135,12 @@ def _json_file(path: Path) -> object:
             hit = _files.get(str(path))
         if hit and hit[0] == key:
             return hit[1]
-        value = json.loads(path.read_text()) if info.st_size <= 1_000_000 else None
-    except (OSError, ValueError):
+        if not stat.S_ISREG(info.st_mode):
+            return None  # opening a pipe would wait forever
+        with path.open("rb") as f:
+            raw = f.read(FILE_BYTES + 1)
+        value = _loads(raw) if len(raw) <= FILE_BYTES else None
+    except OSError:
         return None
     with _lock:
         _files[str(path)] = (key, value)
@@ -134,17 +178,20 @@ def _settings() -> dict:
 def _alive(entry: dict) -> bool:
     """True when the pid still belongs to the process that registered (pids get reused)."""
     try:
-        fields = (PROC / str(int(entry["pid"])) / "stat").read_text().rsplit(")", 1)[1].split()
+        fields = (PROC / str(entry["pid"]) / "stat").read_text().rsplit(")", 1)[1].split()
         return fields[19] == str(entry.get("procStart"))
-    except (OSError, KeyError, ValueError, TypeError, IndexError):
+    except (OSError, ValueError, IndexError):
         return False
 
 
 def _registry() -> list[dict]:
     entries = []
     for path in (CLAUDE / "sessions").glob("*.json"):
-        entry = _json_file(path)
-        if isinstance(entry, dict) and SESSION_ID.fullmatch(str(entry.get("sessionId"))) and _alive(entry):
+        entry = _dict(_json_file(path))
+        session_id = entry.get("sessionId")
+        if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
+            continue
+        if _number(entry.get("pid")) and _alive(entry):
             entries.append(entry)
     return entries
 
@@ -220,14 +267,10 @@ def _build_queue(cgroups: list[str]) -> dict[str, str]:
 # -- understanding transcript entries ----------------------------------------
 
 
-def _dict(value: object) -> dict:
-    return value if isinstance(value, dict) else {}
-
-
 def _ms(at: object) -> int | None:
     try:
         return int(datetime.fromisoformat(str(at)).timestamp() * 1000)
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
 
 
@@ -246,8 +289,11 @@ def _plain(raw: object) -> str:
 
 
 def _peer_text(value: str) -> str | None:
-    match = re.search(r"<cross-session-message[^>]*>\s*(.*?)\s*</cross-session-message>", value, re.S)
-    return match[1] if match else None
+    # Not a regular expression: on long text that never closes the tag, it would take minutes.
+    _, tag, rest = value.partition("<cross-session-message")
+    _, opened, rest = rest.partition(">")
+    text, closed, _ = rest.partition("</cross-session-message>")
+    return text.strip() if tag and opened and closed else None
 
 
 def _incoming(entry: dict) -> tuple[str, str] | None:
@@ -267,12 +313,6 @@ def _incoming(entry: dict) -> tuple[str, str] | None:
     if attachment.get("type") == "queued_command" and _dict(attachment.get("origin")).get("kind", "human") == "human":
         return "prompt", text
     return None
-
-
-def _cut(value: object, limit: int) -> str:
-    """Text of at most ``limit`` characters, with a mark where it was cut. Empty for anything else."""
-    text = value.strip() if isinstance(value, str) else ""
-    return text if len(text) <= limit else f"{text[: limit - 1]}…"
 
 
 def _questions(args: object) -> list[dict]:
@@ -324,6 +364,21 @@ def _what(tool: str, args: object) -> str:
         return _cut(" ".join(questions[0]["question"].split()), 300) + more if questions else ""
     what = next((_dict(args)[k] for k in SUMMARY_KEYS if _dict(args).get(k)), None)
     return " ".join(str(what).split())[:180] if what else _named(_dict(args))
+
+
+def _todo_rows(raw: list) -> list[dict]:
+    rows = []
+    for item in map(_dict, raw):
+        text = item.get("subject") or item.get("content")
+        if text and item.get("status") in ("pending", "in_progress", "completed"):
+            rows.append(
+                {
+                    "text": str(text)[:300],
+                    "status": item["status"],
+                    "active": str(item.get("activeForm") or "")[:300] or None,
+                }
+            )
+    return rows[:MAX_TODOS]
 
 
 def _category(tool: str, args: object) -> str:
@@ -386,26 +441,22 @@ class Digest:
             lines = lines[1:]  # the window opened in the middle of a line
         self.offset = start + end
         for line in lines:
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                continue
+            entry = _loads(line)
             if isinstance(entry, dict) and (self.sidechain or not entry.get("isSidechain")):
                 self._take(entry)
         return self
 
     def _take(self, entry: dict) -> None:
         kind = entry.get("type")
-        for field, name in (("cwd", "cwd"), ("gitBranch", "branch"), ("version", "version")):
-            if isinstance(entry.get(field), str) and entry[field]:
-                setattr(self, name, entry[field])
+        self.cwd = _cut(entry.get("cwd"), PATH_CHARS) or self.cwd
+        self.branch = _cut(entry.get("gitBranch"), NAME_CHARS) or self.branch
+        self.version = _cut(entry.get("version"), NAME_CHARS) or self.version
         if kind == "custom-title":
-            self.title = str(entry.get("customTitle") or "") or self.title
+            self.title = _cut(entry.get("customTitle"), NAME_CHARS) or self.title
         elif kind == "agent-name":
-            self.name = str(entry.get("agentName") or "") or self.name
+            self.name = _cut(entry.get("agentName"), NAME_CHARS) or self.name
         elif kind == "system" and entry.get("subtype") == "compact_boundary":
-            after = _dict(entry.get("compactMetadata")).get("postTokens")
-            self.context = after if isinstance(after, int) else None
+            self.context = _number(_dict(entry.get("compactMetadata")).get("postTokens"))
         elif kind == "call-started":
             # Newer versions note when a call really starts: calls made together may run one by one.
             # The note can come before the call itself.
@@ -439,25 +490,27 @@ class Digest:
             self.pending.clear()
             return
         self.error, self.replied = None, True
-        if message.get("model") and message["model"] != "<synthetic>":
-            self.model = str(message["model"])
+        if message.get("model") != "<synthetic>":
+            self.model = _cut(message.get("model"), NAME_CHARS) or self.model
         usage = _dict(message.get("usage"))
         used = [usage.get(k) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")]
-        self.context = sum(n for n in used if isinstance(n, int)) or self.context
+        self.context = sum(_number(n) or 0 for n in used) or self.context
         if message.get("stop_reason") in ("end_turn", "stop_sequence"):
             self.pending.clear()
         for part in parts:
             if part.get("type") != "tool_use":
                 continue
-            tool, args = str(part.get("name", "tool")), part.get("input")
+            tool, args = _cut(part.get("name"), NAME_CHARS) or "tool", part.get("input")
             call = {"tool": tool, "what": _what(tool, args), "category": _category(tool, args), "startedAt": at}
             if tool in ASK_TOOLS:
                 call["asking"] = _asking(tool, args)
             if str(part.get("id")) in self.begun:
                 call.update(startedAt=self.begun.pop(str(part.get("id"))), begun=True)
             self.pending[str(part.get("id"))] = call
+            while len(self.pending) > MAX_OPEN:
+                self.pending.popitem(last=False)
             if tool == "TodoWrite" and isinstance(_dict(args).get("todos"), list):
-                self.todos = [t for t in args["todos"] if isinstance(t, dict)]
+                self.todos = _todo_rows(args["todos"])
 
     def start_time(self) -> int | None:
         """When the transcript begins, from its first few lines."""
@@ -468,10 +521,7 @@ class Digest:
             except OSError:
                 return None
             for line in head:
-                try:
-                    self.started = _ms(_dict(json.loads(line)).get("timestamp"))
-                except ValueError:
-                    continue
+                self.started = _ms(_dict(_loads(line)).get("timestamp"))
                 if self.started:
                     break
         return self.started
@@ -501,7 +551,7 @@ def _transcript(session_id: str, cwd: object = None) -> Path | None:
     projects = CLAUDE / "projects"
     if cwd:
         path = projects / re.sub(r"[^A-Za-z0-9]", "-", str(cwd)) / f"{session_id}.jsonl"
-        if path.is_file():
+        if os.path.isfile(path):  # unlike Path.is_file, False for a name that is too long
             return path
     known = _paths.get(session_id)
     if known and known.is_file():
@@ -539,15 +589,23 @@ def _readable(session_id: str) -> tuple[dict | None, Path | None]:
 # -- events ------------------------------------------------------------------
 
 
+def _laid_out(args: object, limit: int) -> str:
+    """Indented JSON, built only as far as it is shown: indentation can make nested input 100 times larger."""
+    out, size = [], 0
+    for piece in json.JSONEncoder(indent=2, ensure_ascii=False).iterencode(args):
+        out.append(piece)
+        size += len(piece)
+        if size > limit:
+            break
+    return "".join(out)
+
+
 def _events(line: bytes, at_byte: int, limit: int = TEXT_CHARS, full: bool = False) -> list[dict]:
-    try:
-        entry = json.loads(line)
-    except ValueError:
-        return []
+    entry = _loads(line)
     if not isinstance(entry, dict) or entry.get("isSidechain"):
         return []
-    at = entry.get("timestamp")
-    key = entry.get("uuid") or at or ""
+    at = _cut(entry.get("timestamp"), NAME_CHARS) or None
+    key = _cut(entry.get("uuid"), NAME_CHARS) or at or ""
 
     def event(suffix: str, kind: str, text: str, part: int, more: bool = False, **fields: str) -> dict:
         return {
@@ -570,9 +628,9 @@ def _events(line: bytes, at_byte: int, limit: int = TEXT_CHARS, full: bool = Fal
             kind = "error" if entry.get("isApiErrorMessage") else "text"
             out.append(event(f":{i}", kind, text.strip(), i))
         elif part.get("type") == "tool_use":
-            name, args = str(part.get("name", "tool")), part.get("input")
+            name, args = _cut(part.get("name"), NAME_CHARS) or "tool", part.get("input")
             if full:
-                out.append(event(f":{i}", "tool", f"{name}\n{json.dumps(args, indent=2, ensure_ascii=False)}", i))
+                out.append(event(f":{i}", "tool", f"{name}\n{_laid_out(args, limit)}", i))
             else:
                 what = _what(name, args)
                 # Older panes only know ``text``.
@@ -661,32 +719,22 @@ def _state(status: str, frozen: bool, build: str | None, digest: Digest | None, 
 
 def _todos(session_id: str, digest: Digest | None) -> list[dict]:
     """The task list Claude Code keeps on disk, or the last TodoWrite call in the transcript."""
+    folder = CLAUDE / "tasks" / session_id
     try:
-        found = (p for p in (CLAUDE / "tasks" / session_id).glob("*.json") if re.fullmatch(r"[0-9]+", p.stem))
+        found = (p for p in folder.glob("*.json") if re.fullmatch(r"[0-9]+", p.stem))
         files = sorted(found, key=lambda p: int(p.stem))
     except OSError:
         files = []
-    raw = [_json_file(p) for p in files[:200]] or (digest.todos if digest else [])
-    rows = []
-    for item in map(_dict, raw):
-        text = item.get("subject") or item.get("content")
-        if text and item.get("status") in ("pending", "in_progress", "completed"):
-            rows.append(
-                {
-                    "text": str(text)[:300],
-                    "status": item["status"],
-                    "active": str(item.get("activeForm") or "")[:300] or None,
-                }
-            )
-    return rows[:MAX_TODOS]
+    return _todo_rows([_json_file(p) for p in files[:200]]) if files else (digest.todos if digest else [])
 
 
 def _subagents(path: Path | None, live: bool) -> list[dict]:
-    if path is None:
+    folder = path and path.with_suffix("") / "subagents"
+    if folder is None:
         return []
     found = []
     try:
-        with os.scandir(path.with_suffix("") / "subagents") as entries:
+        with os.scandir(folder) as entries:
             for item in entries:
                 if item.name.endswith(".jsonl") and item.is_file(follow_symlinks=False):
                     found.append((item.stat().st_mtime, Path(item.path)))
@@ -709,7 +757,7 @@ def _subagents(path: Path | None, live: bool) -> list[dict]:
                 "id": file.stem,
                 "type": str(meta.get("agentType") or "subagent")[:80],
                 "description": str(meta.get("description") or "")[:200],
-                "model": (digest and digest.model) or meta.get("model"),
+                "model": (digest and digest.model) or _cut(meta.get("model"), NAME_CHARS) or None,
                 "running": running,
                 "lastActivity": int(modified * 1000),
                 **state,
@@ -724,9 +772,10 @@ def _row(entry: dict, cgroup: str, build: str | None) -> dict:
     digest = _digest(path) if path else None
     unit = _unit(cgroup)
     frozen = unit is not None and _frozen(cgroup)
-    status = str(entry.get("status") or "unknown")
+    status = _cut(entry.get("status"), NAME_CHARS) or "unknown"
+    cwd = _cut(entry.get("cwd"), PATH_CHARS)
     active = digest.key[2] // 1_000_000 if digest and digest.key else None
-    changed = entry.get("statusUpdatedAt") if isinstance(entry.get("statusUpdatedAt"), int) else None
+    changed = _number(entry.get("statusUpdatedAt"))
     latest = max((t for t in (active, changed) if t), default=None)
     state = _state(status, frozen, build, digest, int(time.time() * 1000) - latest if latest else None)
     # The build slot and a freeze leave no timestamp behind, so those two stay undated.
@@ -737,10 +786,10 @@ def _row(entry: dict, cgroup: str, build: str | None) -> dict:
     ask = _open_ask(status, digest) if state["state"] == "waiting" else None
     return {
         "id": session_id,
-        "name": entry.get("name") or Path(str(entry.get("cwd", ""))).name,
-        "cwd": entry.get("cwd"),
+        "name": _cut(entry.get("name"), NAME_CHARS) or Path(cwd).name,
+        "cwd": cwd or None,
         "status": "paused" if frozen else status,
-        "startedAt": entry.get("startedAt"),
+        "startedAt": _number(entry.get("startedAt")),
         "lastActivity": active,
         "canPause": unit is not None,
         "build": build,
@@ -805,7 +854,8 @@ def list_finished() -> dict:
     now = time.time()
     running = {entry["sessionId"] for entry in _registry()}
     recent = []
-    for path in (CLAUDE / "projects").glob("*/*.jsonl"):
+    projects = CLAUDE / "projects"
+    for path in projects.glob("*/*.jsonl"):
         if path.stem in running or not SESSION_ID.fullmatch(path.stem) or path.is_symlink():
             continue
         try:
@@ -835,11 +885,11 @@ def session_detail(session_id: str) -> dict:
     entry, path = _readable(session_id)
     digest = _digest(path) if path else None
     frozen = entry is not None and _frozen(_cgroup(entry["pid"]))
-    ask = _open_ask(str(entry.get("status")), digest) if entry else None
+    ask = _open_ask(_cut(entry.get("status"), NAME_CHARS), digest) if entry else None
     return {
         "id": session_id,
         "running": entry is not None,
-        "version": (entry or {}).get("version") or (digest.version if digest else None),
+        "version": _cut((entry or {}).get("version"), NAME_CHARS) or (digest.version if digest else None),
         "promptAt": digest.prompt_at if digest else None,
         "asking": ask and ask["asking"],
         "todos": _todos(session_id, digest),
@@ -885,7 +935,7 @@ def send_message(session_id: str, note: Note) -> dict:
     path = Path(str(entry.get("messagingSocketPath") or ""))
     try:
         info = path.lstat()
-    except OSError:
+    except (OSError, ValueError):
         raise HTTPException(409, "This session has no inbox, so it can't receive messages.") from None
     if not stat.S_ISSOCK(info.st_mode) or info.st_uid != UID:
         raise HTTPException(409, "This session's inbox failed a safety check.")
@@ -924,7 +974,7 @@ def _freezer(session_id: str, verb: str) -> dict:
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise HTTPException(502, f"systemctl {verb} failed: {exc}") from exc
     if done.returncode:
-        raise HTTPException(502, done.stderr.strip() or f"systemctl {verb} failed")
+        raise HTTPException(502, done.stderr.strip()[:300] or f"systemctl {verb} failed")
     return {"ok": True, "paused": _frozen(cgroup)}
 
 
