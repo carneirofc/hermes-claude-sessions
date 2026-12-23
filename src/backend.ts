@@ -106,6 +106,9 @@ function call<T>(path: string, opts?: { method: string; body?: unknown }): Promi
   return rest<T>(path, opts)
 }
 
+/** Names come from whoever started the session. A huge one would push the buttons out of a dialog. */
+const MAX_NAME = 200
+
 const V1_STATES = new Map<string | undefined, State>([
   ['busy', 'working'],
   ['paused', 'paused'],
@@ -116,7 +119,6 @@ const V1_STATES = new Map<string | undefined, State>([
 export function normalise(raw: Partial<Session> & { id: string }): Session {
   const fallback = raw.build === 'queued' ? 'queued' : raw.build === 'building' ? 'building' : V1_STATES.get(raw.status)
   return {
-    name: 'Unnamed session',
     cwd: null,
     status: 'unknown',
     since: null,
@@ -135,6 +137,7 @@ export function normalise(raw: Partial<Session> & { id: string }): Session {
     todos: null,
     subagents: 0,
     ...raw,
+    name: String(raw.name || 'Unnamed session').slice(0, MAX_NAME),
     state: isState(raw.state) ? raw.state : (fallback ?? 'idle'),
   }
 }
