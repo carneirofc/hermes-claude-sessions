@@ -1,0 +1,8 @@
+name: claude-sessions
+label: Claude Sessions
+kind: standalone
+version: 2.0.0
+author: carneirofc
+description: Watch, message, pause and resume the Claude Code sessions running on this machine. Backend for the Claude Sessions desktop pane.
+provides_tools: []
+provides_hooks: []

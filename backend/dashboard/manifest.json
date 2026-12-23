@@ -1,0 +1,9 @@
+{
+  "name": "claude-sessions",
+  "label": "Claude Sessions",
+  "description": "Watch, message, pause and resume the Claude Code sessions running on this machine",
+  "version": "2.0.0",
+  "icon": "Terminal",
+  "tab": { "hidden": true },
+  "api": "plugin_api.py"
+}

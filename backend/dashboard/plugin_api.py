@@ -1,0 +1,819 @@
+"""Backend for the Claude Sessions desktop pane: list, read, message, pause and resume.
+
+Mounted at /api/plugins/claude-sessions/. Reads Claude Code's own session registry and
+transcripts. Messages go through each session's inbox socket; pausing uses the systemd
+freezer and is limited to units matching ``pausable_units``, so a session that shares a
+unit with another program (the Claude desktop app) can never be frozen from here.
+
+Those files are undocumented and may change, so every reader tolerates missing fields.
+Transcripts reach tens of MB: only their tail is read, and after that only what was
+appended (see ``Digest``).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pwd
+import re
+import socket
+import stat
+import subprocess
+import threading
+import time
+import uuid
+from collections import OrderedDict
+from datetime import datetime
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+router = APIRouter()
+
+API_VERSION = 2
+UID = os.getuid()
+CLAUDE = Path(pwd.getpwuid(UID).pw_dir) / ".claude"
+RUNTIME = Path(f"/run/user/{UID}")
+PROC = Path("/proc")
+CGROUPS = Path("/sys/fs/cgroup")
+SETTINGS = Path(__file__).resolve().parent.parent / "settings.json"
+
+TAIL_BYTES = 600_000
+SMALL_TAIL_BYTES = 200_000  # finished sessions and subagents
+HEAD_BYTES = 64_000
+ENTRY_BYTES = 4_000_000
+ENTRY_CHARS = 200_000
+TEXT_CHARS = 4000
+MAX_EVENTS = 80
+MAX_SUBAGENTS = 24
+MAX_TODOS = 60
+JUST_ENDED_MS = 8_000
+ASLEEP_MS = 30 * 60_000
+SUBAGENT_LIVE_MS = 10 * 60_000
+FINISHED_GRACE_S = 60
+
+SESSION_ID = re.compile(r"[0-9a-fA-F-]{36}")
+UNIT_NAME = re.compile(r"[A-Za-z0-9][\w.@:\\-]*\.(service|scope)")
+WAITING = {"waiting", "blocked", "requires_action", "needs_input"}
+READ_TOOLS = {"Read", "Grep", "Glob", "LS", "LSP", "WebFetch", "WebSearch", "ToolSearch", "NotebookRead"}
+EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+ASK_TOOLS = {"AskUserQuestion", "ExitPlanMode"}
+READ_LIKE = re.compile(r"(?:^|_)(?:read|search|query|get|list|fetch|find)(?:_|-|$)")
+BUILD_COMMAND = re.compile(
+    r"(?:^|[;&|(]\s*|\n\s*)(?:\w+=\S*\s+)*(?:time\s+)?"
+    r"(?:make|ninja|gradle|\./gradlew|mvn|msbuild|webpack|tsc"
+    r"|cmake\s+--build|(?:cargo|go|dotnet|bazel|vite|next|docker(?:\s+compose|\s+buildx)?)\s+build|meson\s+compile"
+    r"|(?:pnpm|npm|yarn|bun)(?:\s+run)?\s+build[\w:-]*)(?=\s|$|[;&|)])"
+)
+
+
+class Note(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+
+
+# -- settings and small cached files -----------------------------------------
+
+_lock = threading.RLock()
+_files: OrderedDict[str, tuple[tuple[int, int], object]] = OrderedDict()
+
+
+def _json_file(path: Path) -> object:
+    """A small JSON file, re-read only when its mtime or size changed. None when unreadable."""
+    try:
+        info = path.stat()
+        key = (info.st_mtime_ns, info.st_size)
+        with _lock:
+            hit = _files.get(str(path))
+        if hit and hit[0] == key:
+            return hit[1]
+        value = json.loads(path.read_text()) if info.st_size <= 1_000_000 else None
+    except (OSError, ValueError):
+        return None
+    with _lock:
+        _files[str(path)] = (key, value)
+        while len(_files) > 1000:
+            _files.popitem(last=False)
+    return value
+
+
+def _settings() -> dict:
+    """Optional ``settings.json`` beside plugin.yaml; every key has a safe default."""
+    raw = _json_file(SETTINGS)
+    warning = None
+    if not isinstance(raw, dict):
+        if SETTINGS.exists():
+            warning = "settings.json is not a valid JSON object, so the defaults are in use."
+        raw = {}
+
+    def number(key: str, default: int, top: int) -> int:
+        value = raw.get(key, default)
+        return min(max(value, 0), top) if isinstance(value, int) and not isinstance(value, bool) else default
+
+    lock, units = raw.get("build_lock"), raw.get("pausable_units")
+    return {
+        "build_lock": Path(lock).expanduser() if isinstance(lock, str) and lock.strip() else None,
+        "pausable_units": [u for u in units if isinstance(u, str)] if isinstance(units, list) else ["cc-*.service"],
+        "finished_hours": number("finished_hours", 48, 24 * 14),
+        "finished_limit": number("finished_limit", 20, 50),
+        "warning": warning,
+    }
+
+
+# -- processes, units and the build lock -------------------------------------
+
+
+def _alive(entry: dict) -> bool:
+    """True when the pid still belongs to the process that registered (pids get reused)."""
+    try:
+        fields = (PROC / str(int(entry["pid"])) / "stat").read_text().rsplit(")", 1)[1].split()
+        return fields[19] == str(entry.get("procStart"))
+    except (OSError, KeyError, ValueError, TypeError, IndexError):
+        return False
+
+
+def _registry() -> list[dict]:
+    entries = []
+    for path in (CLAUDE / "sessions").glob("*.json"):
+        entry = _json_file(path)
+        if isinstance(entry, dict) and SESSION_ID.fullmatch(str(entry.get("sessionId"))) and _alive(entry):
+            entries.append(entry)
+    return entries
+
+
+def _cgroup(pid: int) -> str:
+    try:
+        return (PROC / str(pid) / "cgroup").read_text().strip().rsplit("::", 1)[-1]
+    except OSError:
+        return ""
+
+
+def _unit(cgroup: str) -> str | None:
+    """The session's own unit, or None when it can't be paused on its own."""
+    name = cgroup.rsplit("/", 1)[-1]
+    if UNIT_NAME.fullmatch(name) and any(fnmatchcase(name, p) for p in _settings()["pausable_units"]):
+        return name
+    return None
+
+
+def _frozen(cgroup: str) -> bool:
+    try:
+        return "frozen 1" in Path(f"{CGROUPS}{cgroup}/cgroup.events").read_text()
+    except OSError:
+        return False
+
+
+def _holds_build_lock(cgroup: str, build_lock: Path) -> bool:
+    """True when a process of this cgroup has the lock open and held.
+
+    ``/proc/locks`` names the process that took the lock. Scripts using ``flock 9`` take it
+    through a helper that exits at once, so the real holder only shows in its fdinfo.
+    """
+    try:
+        pids = Path(f"{CGROUPS}{cgroup}/cgroup.procs").read_text().split()
+    except OSError:
+        return False
+    for pid in pids:
+        try:
+            for fd in (PROC / pid / "fd").iterdir():
+                if os.readlink(fd) == str(build_lock) and "lock:" in (PROC / pid / "fdinfo" / fd.name).read_text():
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def _build_queue(cgroups: list[str]) -> dict[str, str]:
+    """Map cgroup -> 'building' or 'queued' for the shared build lock, when one is configured."""
+    build_lock = _settings()["build_lock"]
+    if build_lock is None:
+        return {}
+    try:
+        inode = str(build_lock.stat().st_ino)
+        lines = (PROC / "locks").read_text().splitlines()
+    except OSError:
+        return {}
+    states: dict[str, str] = {}
+    held = False
+    for line in lines:
+        waiting = "->" in line
+        parts = line.replace("->", " ").split()
+        if len(parts) < 6 or parts[5].rsplit(":", 1)[-1] != inode:
+            continue
+        held = True
+        cgroup = _cgroup(int(parts[4])) if parts[4].isdigit() else ""
+        if cgroup and (not waiting or cgroup not in states):
+            states[cgroup] = "queued" if waiting else "building"
+    if held and "building" not in states.values():
+        states.update({c: "building" for c in cgroups if _holds_build_lock(c, build_lock)})
+    return states
+
+
+# -- understanding transcript entries ----------------------------------------
+
+
+def _dict(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _ms(at: object) -> int | None:
+    try:
+        return int(datetime.fromisoformat(str(at)).timestamp() * 1000)
+    except ValueError:
+        return None
+
+
+def _parts(entry: dict) -> list[dict]:
+    content = _dict(entry.get("message")).get("content")
+    return [p for p in content if isinstance(p, dict)] if isinstance(content, list) else []
+
+
+def _plain(raw: object) -> str:
+    """The text of a prompt, which is a string, a list of parts, or an attachment."""
+    if isinstance(raw, dict):
+        raw = raw.get("prompt") or raw.get("content") or ""
+    if isinstance(raw, list):
+        raw = " ".join(str(p.get("text", "")) for p in raw if isinstance(p, dict) and p.get("type") == "text")
+    return raw if isinstance(raw, str) else ""
+
+
+def _peer_text(value: str) -> str | None:
+    match = re.search(r"<cross-session-message[^>]*>\s*(.*?)\s*</cross-session-message>", value, re.S)
+    return match[1] if match else None
+
+
+def _incoming(entry: dict) -> tuple[str, str] | None:
+    """('note' | 'prompt', text) when this entry is something said to the session."""
+    from_user = entry.get("type") == "user"
+    attachment = _dict(entry.get("attachment"))
+    # A message reaches the transcript as a user entry, or as an attachment mid-turn.
+    text = _plain(_dict(entry.get("message")).get("content") if from_user else attachment).strip()
+    note = _peer_text(text)
+    if note:
+        return "note", note
+    # Everything else that starts with a tag is Claude Code talking to itself.
+    if not text or text.startswith("<") or entry.get("isMeta") or entry.get("isCompactSummary"):
+        return None
+    if from_user:
+        return None if entry.get("promptSource") == "system" else ("prompt", text)
+    if attachment.get("type") == "queued_command" and _dict(attachment.get("origin")).get("kind", "human") == "human":
+        return "prompt", text
+    return None
+
+
+def _what(args: object) -> str:
+    keys = ("description", "file_path", "notebook_path", "pattern", "command", "query", "url")
+    what = next((_dict(args)[k] for k in keys if _dict(args).get(k)), "")
+    return " ".join(str(what).split())[:180]
+
+
+def _category(tool: str, args: object) -> str:
+    if tool in READ_TOOLS:
+        return "reading"
+    if tool in EDIT_TOOLS:
+        return "editing"
+    if tool in ASK_TOOLS:
+        return "waiting"
+    if tool == "Bash":
+        return "building" if BUILD_COMMAND.search(str(_dict(args).get("command"))[:4000]) else "running"
+    if tool.startswith("mcp__") and READ_LIKE.search(tool.rsplit("__", 1)[-1]):
+        return "reading"
+    return "working"
+
+
+class Digest:
+    """What the end of one transcript says, kept current by reading only appended bytes."""
+
+    def __init__(self, path: Path, tail: int, sidechain: bool = False):
+        self.path, self.tail, self.sidechain = path, tail, sidechain
+        self.key: tuple[int, int, int] | None = None
+        self.started: int | None = None
+        self._reset()
+
+    def _reset(self) -> None:
+        self.offset: int | None = None
+        self.name = self.title = self.cwd = self.branch = self.model = self.version = None
+        self.context: int | None = None
+        self.pending: OrderedDict[str, dict] = OrderedDict()
+        self.last_tool: dict | None = None
+        self.error: dict | None = None
+        self.prompt_at: int | None = None
+        self.replied = False
+        self.todos: list[dict] = []
+
+    def refresh(self) -> Digest | None:
+        """Read what is new. None when the file is gone."""
+        try:
+            info = self.path.stat()
+            key = (info.st_ino, info.st_size, info.st_mtime_ns)
+            if key == self.key:
+                return self
+            same_file = self.key is not None and key[0] == self.key[0]
+            if not same_file or not (self.offset or 0) <= info.st_size <= (self.offset or 0) + self.tail:
+                self._reset()  # replaced, truncated, or grown past the window: start from the tail again
+            start = max(0, info.st_size - self.tail) if self.offset is None else self.offset
+            with self.path.open("rb") as f:
+                f.seek(start)
+                data = f.read(info.st_size - start)
+        except OSError:
+            return None
+        self.key = key
+        end = data.rfind(b"\n") + 1
+        if not end:
+            return self
+        lines = data[:end].splitlines()
+        if self.offset is None and start:
+            lines = lines[1:]  # the window opened in the middle of a line
+        self.offset = start + end
+        for line in lines:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict) and (self.sidechain or not entry.get("isSidechain")):
+                self._take(entry)
+        return self
+
+    def _take(self, entry: dict) -> None:
+        kind = entry.get("type")
+        for field, name in (("cwd", "cwd"), ("gitBranch", "branch"), ("version", "version")):
+            if isinstance(entry.get(field), str) and entry[field]:
+                setattr(self, name, entry[field])
+        if kind == "custom-title":
+            self.title = str(entry.get("customTitle") or "") or self.title
+        elif kind == "agent-name":
+            self.name = str(entry.get("agentName") or "") or self.name
+        elif kind == "system" and entry.get("subtype") == "compact_boundary":
+            after = _dict(entry.get("compactMetadata")).get("postTokens")
+            self.context = after if isinstance(after, int) else None
+        elif kind == "assistant":
+            self._take_reply(entry)
+        elif kind == "user" or entry.get("attachment"):
+            at = _ms(entry.get("timestamp"))
+            for part in _parts(entry):
+                done = self.pending.pop(str(part.get("tool_use_id")), None)
+                if done:
+                    self.last_tool = {**done, "endedAt": at}
+            if _incoming(entry):
+                self.error, self.prompt_at = None, at
+                if kind == "user":  # a new turn: whatever was still open was interrupted
+                    self.pending.clear()
+
+    def _take_reply(self, entry: dict) -> None:
+        message = _dict(entry.get("message"))
+        at = _ms(entry.get("timestamp"))
+        parts = _parts(entry)
+        if entry.get("isApiErrorMessage"):
+            text = " ".join(str(p.get("text", "")) for p in parts).strip()
+            self.error = {"text": text[:300] or "API error", "at": at}
+            self.pending.clear()
+            return
+        self.error, self.replied = None, True
+        if message.get("model") and message["model"] != "<synthetic>":
+            self.model = str(message["model"])
+        usage = _dict(message.get("usage"))
+        used = [usage.get(k) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")]
+        self.context = sum(n for n in used if isinstance(n, int)) or self.context
+        if message.get("stop_reason") in ("end_turn", "stop_sequence"):
+            self.pending.clear()
+        for part in parts:
+            if part.get("type") != "tool_use":
+                continue
+            tool, args = str(part.get("name", "tool")), part.get("input")
+            call = {"tool": tool, "what": _what(args), "category": _category(tool, args), "startedAt": at}
+            self.pending[str(part.get("id"))] = call
+            if tool == "TodoWrite" and isinstance(_dict(args).get("todos"), list):
+                self.todos = [t for t in args["todos"] if isinstance(t, dict)]
+
+    def start_time(self) -> int | None:
+        """When the transcript begins, from its first few lines."""
+        if self.started is None:
+            try:
+                with self.path.open("rb") as f:
+                    head = f.read(HEAD_BYTES).splitlines()
+            except OSError:
+                return None
+            for line in head:
+                try:
+                    self.started = _ms(_dict(json.loads(line)).get("timestamp"))
+                except ValueError:
+                    continue
+                if self.started:
+                    break
+        return self.started
+
+
+# -- finding transcripts -----------------------------------------------------
+
+_digests: OrderedDict[str, Digest] = OrderedDict()
+_paths: OrderedDict[str, Path] = OrderedDict()
+
+
+def _digest(path: Path, tail: int = TAIL_BYTES, sidechain: bool = False) -> Digest | None:
+    with _lock:
+        digest = _digests.pop(str(path), None) or Digest(path, tail, sidechain)
+        if digest.refresh() is None:
+            return None
+        _digests[str(path)] = digest
+        while len(_digests) > 200:
+            _digests.popitem(last=False)
+        return digest
+
+
+def _transcript(session_id: str, cwd: object = None) -> Path | None:
+    """The transcript of a session. The ID is checked first, so it can't name another path."""
+    if not SESSION_ID.fullmatch(session_id):
+        return None
+    projects = CLAUDE / "projects"
+    if cwd:
+        path = projects / re.sub(r"[^A-Za-z0-9]", "-", str(cwd)) / f"{session_id}.jsonl"
+        if path.is_file():
+            return path
+    known = _paths.get(session_id)
+    if known and known.is_file():
+        return known
+    for path in projects.glob(f"*/{session_id}.jsonl"):
+        if path.is_file() and path.resolve().is_relative_to(projects.resolve()):
+            with _lock:
+                _paths[session_id] = path
+                while len(_paths) > 500:
+                    _paths.popitem(last=False)
+            return path
+    return None
+
+
+def _find(session_id: str) -> dict:
+    if SESSION_ID.fullmatch(session_id):
+        for entry in _registry():
+            if entry["sessionId"] == session_id:
+                return entry
+    raise HTTPException(404, "That session is no longer running.")
+
+
+def _readable(session_id: str) -> tuple[dict | None, Path | None]:
+    """(registry entry or None, transcript) for a running or finished session."""
+    try:
+        entry = _find(session_id)
+    except HTTPException:
+        entry = None
+    path = _transcript(session_id, entry and entry.get("cwd"))
+    if entry is None and path is None:
+        raise HTTPException(404, "No session with that ID.")
+    return entry, path
+
+
+# -- events ------------------------------------------------------------------
+
+
+def _events(line: bytes, at_byte: int, limit: int = TEXT_CHARS, full: bool = False) -> list[dict]:
+    try:
+        entry = json.loads(line)
+    except ValueError:
+        return []
+    if not isinstance(entry, dict) or entry.get("isSidechain"):
+        return []
+    at = entry.get("timestamp")
+    key = entry.get("uuid") or at or ""
+
+    def event(suffix: str, kind: str, text: str, part: int, more: bool = False) -> dict:
+        return {"id": f"{key}{suffix}", "at": at, "kind": kind, "text": text[:limit],
+                "more": more or len(text) > limit, "ref": f"{at_byte}.{part}"}
+
+    if entry.get("type") != "assistant":
+        said = _incoming(entry)
+        return [event("", said[0], said[1], 0)] if said else []
+    out = []
+    for i, part in enumerate(_parts(entry)):
+        text = part.get("text")
+        if part.get("type") == "text" and isinstance(text, str) and text.strip():
+            kind = "error" if entry.get("isApiErrorMessage") else "text"
+            out.append(event(f":{i}", kind, text.strip(), i))
+        elif part.get("type") == "tool_use":
+            name, args = part.get("name", "tool"), part.get("input")
+            if full:
+                out.append(event(f":{i}", "tool", f"{name}\n{json.dumps(args, indent=2, ensure_ascii=False)}", i))
+            else:
+                out.append(event(f":{i}", "tool", f"{name}  {_what(args)}".strip(), i, more=bool(args)))
+    return out
+
+
+def _page(path: Path, before: int | None) -> tuple[list[dict], int | None]:
+    """The newest events ending at byte ``before``, and the byte to pass to get older ones."""
+    events: list[dict] = []
+    try:
+        with path.open("rb") as f:
+            size = f.seek(0, os.SEEK_END)
+            end = size if before is None else min(before, size)
+            for _ in range(4):  # a stretch of huge lines may hold no event at all
+                start = max(0, end - TAIL_BYTES)
+                f.seek(start)
+                data = f.read(end - start)
+                data = data[: data.rfind(b"\n") + 1]
+                skipped = data.find(b"\n") + 1 if start else 0
+                position = start + len(data)
+                for line in reversed(data[skipped:].splitlines(keepends=True)):
+                    position -= len(line)
+                    events = _events(line, position) + events
+                    if len(events) >= MAX_EVENTS:
+                        return events, position or None
+                # Nothing but the middle of one line: step over the window instead of getting stuck.
+                end = start + skipped if len(data) > skipped else start
+                if not end or len(events) >= MAX_EVENTS // 2:
+                    break
+    except OSError:
+        return [], None
+    return events, end or None
+
+
+# -- one row per session -----------------------------------------------------
+
+
+def _state(status: str, frozen: bool, build: str | None, digest: Digest | None, quiet: int | None) -> dict:
+    """The one state the pane draws, plus the tool behind it. Only from what the data shows."""
+    now = int(time.time() * 1000)
+    calls = list(digest.pending.values()) if digest and status != "idle" else []
+    ask = next((c for c in calls if c["category"] == "waiting"), None)
+    shown = calls[-1] if calls else None
+    last = digest.last_tool if digest and status != "idle" else None
+    if shown is None and last and now - (last.get("endedAt") or 0) < JUST_ENDED_MS:
+        shown = last  # most tools finish between two polls: show one a moment longer, marked as done
+    activity = shown and {"tool": shown["tool"], "what": shown["what"], "startedAt": shown["startedAt"],
+                          "running": bool(calls), "parallel": len(calls)}
+
+    def result(state: str, since: int | None = None) -> dict:
+        return {"state": state, "since": since, "activity": activity}
+
+    if frozen:
+        return result("paused")
+    if ask:
+        return result("waiting", ask["startedAt"])
+    if status in WAITING:
+        return result("waiting")
+    if build:
+        return result(build)
+    if digest and digest.error and status != "busy":
+        return result("error", digest.error["at"])
+    if status == "busy" or calls:
+        # An answered question is only a recent tool: the session itself is no longer waiting.
+        category = shown["category"] if shown else "working"
+        return result("working" if category == "waiting" else category, shown and shown["startedAt"])
+    return result("asleep" if quiet is not None and quiet > ASLEEP_MS else "idle")
+
+
+def _todos(session_id: str, digest: Digest | None) -> list[dict]:
+    """The task list Claude Code keeps on disk, or the last TodoWrite call in the transcript."""
+    try:
+        found = (p for p in (CLAUDE / "tasks" / session_id).glob("*.json") if re.fullmatch(r"[0-9]+", p.stem))
+        files = sorted(found, key=lambda p: int(p.stem))
+    except OSError:
+        files = []
+    raw = [_json_file(p) for p in files[:200]] or (digest.todos if digest else [])
+    rows = []
+    for item in map(_dict, raw):
+        text = item.get("subject") or item.get("content")
+        if text and item.get("status") in ("pending", "in_progress", "completed"):
+            rows.append({"text": str(text)[:300], "status": item["status"],
+                         "active": str(item.get("activeForm") or "")[:300] or None})
+    return rows[:MAX_TODOS]
+
+
+def _subagents(path: Path | None, live: bool) -> list[dict]:
+    if path is None:
+        return []
+    found = []
+    try:
+        with os.scandir(path.with_suffix("") / "subagents") as entries:
+            for item in entries:
+                if item.name.endswith(".jsonl") and item.is_file(follow_symlinks=False):
+                    found.append((item.stat().st_mtime, Path(item.path)))
+    except OSError:
+        return []
+    found.sort(reverse=True)
+    rows = []
+    for modified, file in found[:MAX_SUBAGENTS]:
+        meta = _dict(_json_file(file.with_name(f"{file.stem}.meta.json")))
+        quiet = int((time.time() - modified) * 1000)
+        running = live and not meta.get("finished") and quiet < SUBAGENT_LIVE_MS
+        digest = _digest(file, SMALL_TAIL_BYTES, sidechain=True) if running else None
+        state = _state("busy", False, None, digest, quiet) if running else {
+            "state": "finished", "since": None, "activity": None}
+        rows.append({
+            "id": file.stem,
+            "type": str(meta.get("agentType") or "subagent")[:80],
+            "description": str(meta.get("description") or "")[:200],
+            "model": (digest and digest.model) or meta.get("model"),
+            "running": running,
+            "lastActivity": int(modified * 1000),
+            **state,
+        })
+    return rows
+
+
+def _row(entry: dict, cgroup: str, build: str | None) -> dict:
+    session_id = entry["sessionId"]
+    path = _transcript(session_id, entry.get("cwd"))
+    digest = _digest(path) if path else None
+    unit = _unit(cgroup)
+    frozen = unit is not None and _frozen(cgroup)
+    status = str(entry.get("status") or "unknown")
+    active = digest.key[2] // 1_000_000 if digest and digest.key else None
+    changed = entry.get("statusUpdatedAt") if isinstance(entry.get("statusUpdatedAt"), int) else None
+    latest = max((t for t in (active, changed) if t), default=None)
+    state = _state(status, frozen, build, digest, int(time.time() * 1000) - latest if latest else None)
+    # The build slot and a freeze leave no timestamp behind, so those two stay undated.
+    if state["since"] is None and not frozen and not build:
+        state["since"] = changed
+    todos = _todos(session_id, digest)
+    waiting_for = entry.get("waitingFor")
+    return {
+        "id": session_id,
+        "name": entry.get("name") or Path(str(entry.get("cwd", ""))).name,
+        "cwd": entry.get("cwd"),
+        "status": "paused" if frozen else status,
+        "startedAt": entry.get("startedAt"),
+        "lastActivity": active,
+        "canPause": unit is not None,
+        "build": build,
+        "canMessage": bool(entry.get("messagingSocketPath")),
+        **state,
+        "waitingFor": waiting_for[:200] if isinstance(waiting_for, str) and state["state"] == "waiting" else None,
+        "error": digest.error["text"] if digest and digest.error else None,
+        "model": digest.model if digest else None,
+        "branch": digest.branch if digest else None,
+        "contextTokens": digest.context if digest else None,
+        "todos": {"done": sum(t["status"] == "completed" for t in todos), "total": len(todos)} if todos else None,
+        "subagents": sum(a["running"] for a in _subagents(path, live=not frozen)),
+    }
+
+
+def _finished_row(path: Path, modified: float) -> dict | None:
+    digest = _digest(path, SMALL_TAIL_BYTES)
+    if digest is None or not (digest.replied or digest.error):
+        return None
+    ended = int(modified * 1000)
+    return {
+        "id": path.stem,
+        "name": digest.title or digest.name or (Path(digest.cwd).name if digest.cwd else "Unnamed session"),
+        "cwd": digest.cwd,
+        "status": "finished",
+        "state": "finished",
+        "since": ended,
+        "activity": None,
+        "startedAt": digest.start_time(),
+        "lastActivity": ended,
+        "canPause": False,
+        "canMessage": False,
+        "build": None,
+        "waitingFor": None,
+        "error": digest.error["text"] if digest.error else None,
+        "model": digest.model,
+        "branch": digest.branch,
+        "contextTokens": digest.context,
+        "todos": None,
+        "subagents": 0,
+    }
+
+
+# -- routes ------------------------------------------------------------------
+
+
+@router.get("/sessions")
+def list_sessions() -> dict:
+    entries = [(entry, _cgroup(entry["pid"])) for entry in _registry()]
+    queue = _build_queue([cgroup for _, cgroup in entries if _unit(cgroup)])
+    rows = [_row(entry, cgroup, queue.get(cgroup) if _unit(cgroup) else None) for entry, cgroup in entries]
+    rows.sort(key=lambda r: (not r["canPause"], str(r["name"]).lower()))
+    return {"api": API_VERSION, "sessions": rows, "warning": _settings()["warning"]}
+
+
+@router.get("/finished")
+def list_finished() -> dict:
+    """Recent transcripts whose session is not running, newest first, within the lookback."""
+    settings = _settings()
+    now = time.time()
+    running = {entry["sessionId"] for entry in _registry()}
+    recent = []
+    for path in (CLAUDE / "projects").glob("*/*.jsonl"):
+        if path.stem in running or not SESSION_ID.fullmatch(path.stem) or path.is_symlink():
+            continue
+        try:
+            modified = path.stat().st_mtime
+        except OSError:
+            continue
+        # A file touched moments ago may belong to a session that has not registered yet.
+        if FINISHED_GRACE_S <= now - modified <= settings["finished_hours"] * 3600:
+            recent.append((modified, path))
+    recent.sort(reverse=True)
+    rows: list[dict] = []
+    for modified, path in recent[: settings["finished_limit"] * 3]:
+        if len(rows) >= settings["finished_limit"]:
+            break
+        row = _finished_row(path, modified)
+        if row:
+            rows.append(row)
+    return {"sessions": rows, "hours": settings["finished_hours"]}
+
+
+@router.get("/sessions/{session_id}/detail")
+def session_detail(session_id: str) -> dict:
+    entry, path = _readable(session_id)
+    digest = _digest(path) if path else None
+    frozen = entry is not None and _frozen(_cgroup(entry["pid"]))
+    return {
+        "id": session_id,
+        "running": entry is not None,
+        "version": (entry or {}).get("version") or (digest.version if digest else None),
+        "promptAt": digest.prompt_at if digest else None,
+        "todos": _todos(session_id, digest),
+        "subagents": _subagents(path, live=entry is not None and not frozen),
+    }
+
+
+@router.get("/sessions/{session_id}/events")
+def session_events(session_id: str, before: int | None = Query(None, ge=0)) -> dict:
+    _, path = _readable(session_id)
+    events, older = _page(path, before) if path else ([], None)
+    return {"events": events, "older": older}
+
+
+@router.get("/sessions/{session_id}/entry")
+def session_entry(session_id: str, ref: str = Query(pattern=r"^[0-9]{1,15}\.[0-9]{1,4}$")) -> dict:
+    """The full text of one event, named by the ``ref`` it was listed with."""
+    _, path = _readable(session_id)
+    start = int(ref.split(".")[0])
+    line = b""
+    if path:
+        try:
+            with path.open("rb") as f:
+                f.seek(max(0, start - 1))
+                if not start or f.read(1) == b"\n":
+                    line = f.readline(ENTRY_BYTES)
+        except OSError:
+            pass
+    event = next((e for e in _events(line, start, ENTRY_CHARS, full=True) if e["ref"] == ref), None)
+    if event is None:
+        raise HTTPException(404, "That entry is no longer in the transcript.")
+    return {"text": event["text"], "truncated": event["more"]}
+
+
+@router.post("/sessions/{session_id}/message")
+def send_message(session_id: str, note: Note) -> dict:
+    entry = _find(session_id)
+    text = note.text.strip()
+    if not text:
+        raise HTTPException(422, "The message is empty.")
+    if _frozen(_cgroup(entry["pid"])):
+        raise HTTPException(409, "This session is paused. Resume it before sending a message.")
+    path = Path(str(entry.get("messagingSocketPath") or ""))
+    try:
+        info = path.lstat()
+    except OSError:
+        raise HTTPException(409, "This session has no inbox, so it can't receive messages.") from None
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != UID:
+        raise HTTPException(409, "This session's inbox failed a safety check.")
+    # The tag is Claude Code's own envelope: keep typed text from closing it early.
+    body = re.sub("cross-session-message", "cross_session_message", text, flags=re.I)
+    message_id = str(uuid.uuid4())
+    frame = {
+        "msgV": 1,
+        "msg_id": message_id,
+        "type": "user",
+        "message": {"role": "user", "content":
+                    f'<cross-session-message from-name="hermes-desktop">\n{body}\n</cross-session-message>'},
+        "priority": "next",
+    }
+    try:
+        with socket.socket(socket.AF_UNIX) as conn:
+            conn.settimeout(5)
+            conn.connect(str(path))
+            conn.sendall(json.dumps(frame).encode() + b"\n")
+    except OSError as exc:
+        raise HTTPException(502, f"The session did not accept the message: {exc.strerror or exc}") from exc
+    return {"ok": True, "id": message_id}
+
+
+def _freezer(session_id: str, verb: str) -> dict:
+    entry = _find(session_id)
+    cgroup = _cgroup(entry["pid"])
+    unit = _unit(cgroup)
+    if unit is None:
+        raise HTTPException(409, "This session shares its process group with another app, so it can't be paused.")
+    env = {**os.environ, "XDG_RUNTIME_DIR": str(RUNTIME), "DBUS_SESSION_BUS_ADDRESS": f"unix:path={RUNTIME}/bus"}
+    try:
+        done = subprocess.run(["systemctl", "--user", verb, unit], env=env, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise HTTPException(502, f"systemctl {verb} failed: {exc}") from exc
+    if done.returncode:
+        raise HTTPException(502, done.stderr.strip() or f"systemctl {verb} failed")
+    return {"ok": True, "paused": _frozen(cgroup)}
+
+
+@router.post("/sessions/{session_id}/pause")
+def pause(session_id: str) -> dict:
+    return _freezer(session_id, "freeze")
+
+
+@router.post("/sessions/{session_id}/resume")
+def resume(session_id: str) -> dict:
+    return _freezer(session_id, "thaw")

@@ -1,0 +1,6 @@
+{
+  "build_lock": "~/.cache/my-build.lock",
+  "pausable_units": ["cc-*.service"],
+  "finished_hours": 48,
+  "finished_limit": 20
+}

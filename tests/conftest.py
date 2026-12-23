@@ -1,0 +1,131 @@
+"""A fake machine: registry, transcripts, /proc, cgroups and inbox sockets in a temp folder.
+
+Nothing here can reach a real session. Every path the backend reads is replaced, and
+``systemctl`` is never run.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import shutil
+import socket
+import sys
+import tempfile
+import time
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+SOURCE = Path(__file__).parent.parent / "backend/dashboard/plugin_api.py"
+
+
+def stamp(seconds_ago: float = 0) -> str:
+    return datetime.fromtimestamp(time.time() - seconds_ago, UTC).isoformat().replace("+00:00", "Z")
+
+
+class Machine:
+    def __init__(self, root: Path, api):
+        self.root, self.api = root, api
+        self.pid = 1000
+        self.sockets: list[socket.socket] = []
+        for name in ("claude/sessions", "claude/projects", "proc", "cgroup"):
+            (root / name).mkdir(parents=True)
+        (root / "proc/locks").write_text("")
+
+    def session(self, cwd="/work/demo", unit="cc-demo.service", status="busy", start="77", **extra) -> str:
+        self.pid += 1
+        session_id = str(uuid.uuid4())
+        proc = self.root / "proc" / str(self.pid)
+        (proc / "fd").mkdir(parents=True)
+        (proc / "fdinfo").mkdir()
+        (proc / "stat").write_text(f"{self.pid} (cla ude) " + " ".join(["S"] + ["0"] * 18 + ["77", "0"]))
+        cgroup = f"/user.slice/{unit}"
+        (proc / "cgroup").write_text(f"0::{cgroup}\n")
+        folder = self.root / "cgroup" / cgroup.strip("/")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "cgroup.events").write_text("populated 1\nfrozen 0\n")
+        with (folder / "cgroup.procs").open("a") as f:
+            f.write(f"{self.pid}\n")
+        entry = {"pid": self.pid, "sessionId": session_id, "cwd": cwd, "procStart": start, "status": status,
+                 "startedAt": 1, "statusUpdatedAt": int(time.time() * 1000), "name": "demo", **extra}
+        (self.root / f"claude/sessions/{self.pid}.json").write_text(json.dumps(entry))
+        return session_id
+
+    def freeze(self, unit="cc-demo.service", on=True) -> None:
+        (self.root / f"cgroup/user.slice/{unit}/cgroup.events").write_text(f"populated 1\nfrozen {int(on)}\n")
+
+    def transcript(self, session_id: str, *entries: dict, cwd="/work/demo", age: float = 0) -> Path:
+        path = self.root / "claude/projects" / cwd.replace("/", "-") / f"{session_id}.jsonl"
+        path.parent.mkdir(exist_ok=True)
+        with path.open("a") as f:
+            for entry in entries:
+                f.write(json.dumps({"uuid": str(uuid.uuid4()), "timestamp": stamp(age), "cwd": cwd, **entry}) + "\n")
+        if age:
+            os.utime(path, (time.time() - age,) * 2)
+        return path
+
+    def inbox(self) -> tuple[str, socket.socket]:
+        path = str(self.root / f"{len(self.sockets)}.sock")
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(path)
+        server.listen()
+        server.settimeout(5)
+        self.sockets.append(server)
+        return path, server
+
+
+def text(value: str, stop="end_turn", **message) -> dict:
+    content = [{"type": "text", "text": value}]
+    return {"type": "assistant", "message": {"content": content, "stop_reason": stop, **message}}
+
+
+def tool(name: str, call="t1", **args) -> dict:
+    content = [{"type": "tool_use", "id": call, "name": name, "input": args}]
+    return {"type": "assistant", "message": {"content": content, "stop_reason": "tool_use"}}
+
+
+def result(call="t1") -> dict:
+    return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": call, "content": "ok"}]}}
+
+
+def prompt(value: str) -> dict:
+    return {"type": "user", "message": {"content": value}}
+
+
+@pytest.fixture
+def machine(monkeypatch):
+    # AF_UNIX paths are short, so this can't be pytest's long tmp_path.
+    root = Path(tempfile.mkdtemp(prefix="cs-"))
+    spec = importlib.util.spec_from_file_location("claude_sessions_api", SOURCE)
+    api = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = api
+    spec.loader.exec_module(api)
+    monkeypatch.setattr(api, "CLAUDE", root / "claude")
+    monkeypatch.setattr(api, "PROC", root / "proc")
+    monkeypatch.setattr(api, "CGROUPS", root / "cgroup")
+    monkeypatch.setattr(api, "SETTINGS", root / "settings.json")
+
+    def no_systemctl(*args, **kwargs):
+        raise AssertionError("a test reached subprocess.run without replacing it")
+
+    monkeypatch.setattr(api, "subprocess", type("Fake", (), {
+        "run": staticmethod(no_systemctl), "TimeoutExpired": TimeoutError}))
+    fake = Machine(root, api)
+    yield fake
+    for server in fake.sockets:
+        server.close()
+    shutil.rmtree(root)
+
+
+@pytest.fixture
+def client(machine):
+    app = FastAPI()
+    app.include_router(machine.api.router, prefix="/api/plugins/claude-sessions")
+    with TestClient(app, base_url="http://test/api/plugins/claude-sessions/") as c:
+        yield c
