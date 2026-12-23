@@ -1,0 +1,135 @@
+.csf {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+/* Only on animated parts: it would also move the origin of plain SVG transforms. */
+.csf-body,
+.csf-look,
+.csf-zzz,
+.csf-hammer,
+.csf-scribble,
+.csf-pulse,
+.csf-blink,
+.csf-snore {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.csf-body {
+  transform-origin: center bottom;
+  animation: csf-breathe 4.2s ease-in-out var(--beat) infinite;
+}
+.csf-blink {
+  animation: csf-blink 5.6s var(--beat) infinite;
+}
+.csf-look {
+  animation: csf-glance 9s var(--beat) infinite;
+}
+.csf-reading .csf-look {
+  animation: csf-scan 2.8s var(--beat) infinite;
+}
+.csf-snore,
+.csf-pulse {
+  animation: csf-pulse 2.6s ease-in-out var(--beat) infinite;
+}
+.csf-asleep .csf-body {
+  animation-duration: 6.5s;
+}
+.csf-running .csf-body {
+  animation-duration: 2.2s;
+}
+.csf-building .csf-body {
+  animation-duration: 1.4s;
+}
+.csf-hammer {
+  animation: csf-hammer 1.4s ease-in var(--beat) infinite;
+}
+.csf-scribble {
+  animation: csf-scribble 1.8s ease-in-out var(--beat) infinite;
+}
+.csf-zzz {
+  opacity: 0.7;
+  animation: csf-float 4.4s ease-in-out var(--beat) infinite;
+}
+.csf-finished {
+  opacity: 0.8;
+  filter: saturate(0.45);
+}
+.csf-still *,
+.cs-still .csf * {
+  animation: none;
+}
+@keyframes csf-breathe {
+  50% {
+    transform: scale(1.012, 1.03);
+  }
+}
+@keyframes csf-blink {
+  0%,
+  94%,
+  100% {
+    transform: none;
+  }
+  97% {
+    transform: scaleY(0.08);
+  }
+}
+@keyframes csf-glance {
+  0%,
+  42%,
+  58%,
+  100% {
+    transform: none;
+  }
+  45%,
+  50% {
+    transform: translateX(2.6px);
+  }
+  53%,
+  56% {
+    transform: translateX(-2.2px);
+  }
+}
+@keyframes csf-scan {
+  0%,
+  100% {
+    transform: translateX(-2.8px);
+  }
+  70% {
+    transform: translateX(2.8px);
+  }
+  78% {
+    transform: translateX(-2.8px);
+  }
+}
+@keyframes csf-pulse {
+  50% {
+    transform: scale(1.12);
+  }
+}
+@keyframes csf-hammer {
+  60% {
+    transform: rotate(-16deg);
+  }
+  72% {
+    transform: rotate(10deg);
+  }
+}
+@keyframes csf-scribble {
+  25% {
+    transform: rotate(-9deg);
+  }
+  75% {
+    transform: rotate(9deg);
+  }
+}
+@keyframes csf-float {
+  50% {
+    transform: translate(2px, -4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .csf * {
+    animation: none;
+  }
+}
