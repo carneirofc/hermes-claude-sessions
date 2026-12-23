@@ -34,10 +34,10 @@ def plan(home: Path, profile: str | None, root: Path = ROOT) -> list[tuple[Path,
         owner = home / "profiles" / profile
         if not owner.is_dir():
             raise SystemExit(f"No profile named {profile} in {home / 'profiles'}.")
-    pane = root / "build" / "plugin.js"
+    pane = root / "plugin" / "desktop" / "plugin.js"
     if not pane.is_file():
-        raise SystemExit("build/plugin.js is missing. Run: pnpm install && pnpm build")
-    files = [(root / "backend" / name, owner / "plugins" / ID / name) for name in BACKEND]
+        raise SystemExit("plugin/desktop/plugin.js is missing. Run: pnpm install && pnpm build")
+    files = [(root / "plugin" / name, owner / "plugins" / ID / name) for name in BACKEND]
     return [*files, (pane, home / "desktop-plugins" / ID / "plugin.js")]
 
 

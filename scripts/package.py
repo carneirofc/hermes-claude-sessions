@@ -37,7 +37,7 @@ def pack(root: Path, out: Path, tag: str | None = None) -> Path:
     if tag and tag != f"v{version}":
         raise SystemExit(f"The tag is {tag}, but the files say {version}.")
     text = notes((root / "CHANGELOG.md").read_text(), version)
-    files = [*DOCS, *(f"backend/{name}" for name in install.BACKEND), "build/plugin.js"]
+    files = [*DOCS, *(f"plugin/{name}" for name in install.BACKEND), "plugin/desktop/plugin.js"]
     missing = [name for name in files if not (root / name).is_file()]
     if missing:
         raise SystemExit(f"Missing: {', '.join(missing)}. Run: pnpm install && pnpm build")

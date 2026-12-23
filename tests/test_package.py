@@ -2,6 +2,7 @@
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -23,8 +24,8 @@ def test_every_file_has_the_same_version():
     assert {
         "pyproject.toml": tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"],
         "uv.lock": next(p["version"] for p in lock if p["name"] == "hermes-claude-sessions"),
-        "manifest.json": json.loads((ROOT / "backend/dashboard/manifest.json").read_text())["version"],
-        "plugin.yaml": re.search(r"^version: (\S+)$", (ROOT / "backend/plugin.yaml").read_text(), re.M)[1],
+        "manifest.json": json.loads((ROOT / "plugin/dashboard/manifest.json").read_text())["version"],
+        "plugin.yaml": re.search(r"^version: (\S+)$", (ROOT / "plugin/plugin.yaml").read_text(), re.M)[1],
     } == dict.fromkeys(["pyproject.toml", "uv.lock", "manifest.json", "plugin.yaml"], VERSION)
 
 
@@ -32,9 +33,9 @@ def test_every_file_has_the_same_version():
 def root(tmp_path):
     """The repository with a stand-in for the built pane."""
     copy = tmp_path / "repo"
-    (copy / "build").mkdir(parents=True)
-    (copy / "build/plugin.js").write_text("the pane")
-    for name in ["backend", "package.json", *package.DOCS]:
+    shutil.copytree(ROOT / "plugin", copy / "plugin")
+    (copy / "plugin/desktop/plugin.js").write_text("the pane")
+    for name in ["package.json", *package.DOCS]:
         (copy / name).symlink_to(ROOT / name)
     return copy
 

@@ -1,6 +1,6 @@
 {
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": { "ignoreUnknown": true, "includes": ["**", "!pnpm-lock.yaml", "!uv.lock"] },
+  "files": { "ignoreUnknown": true, "includes": ["**", "!pnpm-lock.yaml", "!uv.lock", "!plugin/desktop"] },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
   "linter": { "enabled": true, "rules": { "preset": "recommended", "style": { "noDescendingSpecificity": "off" } } },
   "javascript": {

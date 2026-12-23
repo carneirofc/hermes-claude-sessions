@@ -41,12 +41,12 @@ async function exportsOf(path: string): Promise<string[]> {
   return found
 }
 
-const bundle = await readFile(join(import.meta.dirname, '../build/plugin.js'), 'utf8')
+const bundle = await readFile(join(import.meta.dirname, '../plugin/desktop/plugin.js'), 'utf8')
 const wanted = [...bundle.matchAll(/^import\s*\{([^}]*)\}\s*from\s*"@hermes\/plugin-sdk"/gm)].flatMap(([, list]) =>
   names(list ?? '', 'before'),
 )
 const unique = [...new Set(wanted)].sort()
-if (!unique.length) throw new Error('No SDK imports found in build/plugin.js: has the build output changed?')
+if (!unique.length) throw new Error('No SDK imports found in plugin/desktop/plugin.js: has the build output changed?')
 
 const offered = new Set(await exportsOf(SDK))
 const missing = unique.filter((name) => !offered.has(name))

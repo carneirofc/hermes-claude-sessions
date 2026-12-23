@@ -39,7 +39,19 @@ offered for finished sessions, because resuming a running one creates a second c
 
 ## Install
 
-You need Linux, Hermes with its desktop app, and Python 3.11+.
+You need Linux and Hermes with its desktop app.
+
+**With Hermes:** this installs the backend and the pane together, for the profile you name.
+
+```sh
+hermes -p NAME plugins install carneirofc/hermes-claude-sessions/plugin --enable
+```
+
+Keep the `/plugin` at the end: without it, Hermes copies the whole repository and nothing works. `hermes -p NAME plugins update
+claude-sessions` upgrades it. If you installed it with `install.py` before, first move `desktop-plugins/claude-sessions/`
+and that profile's `plugins/claude-sessions/` out of the Hermes home, and put your `settings.json` back afterwards.
+
+The other two ways need Python 3.11+.
 
 **From a release:** download the zip from [Releases](https://github.com/carneirofc/hermes-claude-sessions/releases), unpack
 it, and run the two `install.py` lines below in its folder. To check where the zip came from, run
@@ -56,15 +68,15 @@ python3 install.py --hermes-home ~/.hermes --profile NAME --dry-run
 python3 install.py --hermes-home ~/.hermes --profile NAME
 ```
 
-Leave out `--profile` if you use the default profile. Then:
+Leave out `-p` or `--profile` if you use the default profile. Then:
 
-1. Add `claude-sessions` to `plugins.enabled` in that profile's `config.yaml`.
+1. After `install.py`, add `claude-sessions` to `plugins.enabled` in that profile's `config.yaml`.
 2. Restart the Hermes gateway, so it loads the backend.
 3. Open the Claude Sessions pane. The desktop picks up the pane by itself.
 
 ## Upgrade
 
-Pull, then repeat the build, the install and the gateway restart. Files that change are first copied to
+With Hermes, run the update command above. Otherwise pull, then repeat the build, the install and the gateway restart. Files that change are first copied to
 `plugin-backups/` in the Hermes home. To go back, copy them to where they were. Your `settings.json` is never touched.
 
 If the pane says its backend is older, the gateway has not been restarted yet.
@@ -146,12 +158,14 @@ pnpm check:sdk      # after a build: does Hermes still export what the pane impo
 CI runs all of these, and keeps the screenshots of each run as a download. The SDK check also runs weekly, because a change
 in Hermes can break the pane without a change here.
 
-**To release:** set the version in `package.json`, `pyproject.toml`, `backend/plugin.yaml` and
-`backend/dashboard/manifest.json`, run `uv lock`, add the version to the changelog, then push a tag such as `v2.1.0`. A test
+**To release:** set the version in `package.json`, `pyproject.toml`, `plugin/plugin.yaml` and
+`plugin/dashboard/manifest.json`, run `uv lock`, add the version to the changelog, then push a tag such as `v2.1.0`. A test
 fails if the versions differ.
 
-The pane is TypeScript in `src/`, bundled into one file because the desktop loads exactly one. The backend is one file,
-`backend/dashboard/plugin_api.py`, because Hermes loads it by path. Tests use fake sessions, sockets and systemd, and
+The pane is TypeScript in `src/`, bundled into one file because the desktop loads exactly one. That file,
+`plugin/desktop/plugin.js`, is committed, because Hermes installs from Git without building. Run `pnpm build` and commit it
+with every change to `src/`: CI fails if it is out of date. The backend is one file,
+`plugin/dashboard/plugin_api.py`, because Hermes loads it by path. Tests use fake sessions, sockets and systemd, and
 never touch real ones.
 
 ## Licence

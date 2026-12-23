@@ -36,6 +36,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      # Hermes installs the committed pane without building it.
+      - name: The committed pane matches src/
+        run: git diff --exit-code --stat -- plugin/desktop/plugin.js
 
   backend:
     name: Backend (Python ${{ matrix.python }})

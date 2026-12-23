@@ -22,7 +22,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-SOURCE = Path(__file__).parent.parent / "backend/dashboard/plugin_api.py"
+SOURCE = Path(__file__).parent.parent / "plugin/dashboard/plugin_api.py"
 
 
 def stamp(seconds_ago: float = 0) -> str:

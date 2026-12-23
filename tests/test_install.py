@@ -1,3 +1,4 @@
+import shutil
 import sys
 from pathlib import Path
 
@@ -10,9 +11,8 @@ import install
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     root = tmp_path / "repo"
-    (root / "build").mkdir(parents=True)
-    (root / "build/plugin.js").write_text("new pane")
-    (root / "backend").symlink_to(install.ROOT / "backend")
+    shutil.copytree(install.ROOT / "plugin", root / "plugin")
+    (root / "plugin/desktop/plugin.js").write_text("new pane")
     monkeypatch.setattr(install.plan, "__defaults__", (root,))
     (tmp_path / "hermes/profiles/work").mkdir(parents=True)
     return tmp_path / "hermes"

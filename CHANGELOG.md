@@ -6,6 +6,7 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 
 ### Added
 
+- Hermes can install it: `hermes plugins install carneirofc/hermes-claude-sessions/plugin`.
 - Claude's text in the feed is drawn as Markdown: headings, emphasis, code, lists and tables. Links are shown as text with
   their address, and images are never loaded.
 - A session that waits on a question shows the question on its card, and the options in the detail view. A plan that waits

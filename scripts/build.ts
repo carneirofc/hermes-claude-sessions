@@ -1,7 +1,7 @@
 /**
  * Bundle src/ into the single file Hermes Desktop loads.
  *
- *   node scripts/build.ts          build/plugin.js
+ *   node scripts/build.ts          plugin/desktop/plugin.js
  *   node scripts/build.ts --tests  also build/test/*.test.js, with a stand-in for the SDK
  *
  * The desktop only lets a plugin import the SDK and React, so any other import fails the build.
@@ -27,7 +27,7 @@ const common: BuildOptions = {
 const { metafile } = await build({
   ...common,
   entryPoints: ['src/index.tsx'],
-  outfile: 'build/plugin.js',
+  outfile: 'plugin/desktop/plugin.js',
   platform: 'browser',
   external: ALLOWED,
   charset: 'utf8',
@@ -38,7 +38,9 @@ const { metafile } = await build({
 const imports = Object.values(metafile.outputs).flatMap((o) => o.imports.map((i) => i.path))
 const forbidden = imports.filter((path) => !ALLOWED.includes(path))
 if (forbidden.length) throw new Error(`The desktop would refuse these imports: ${forbidden.join(', ')}`)
-console.log(`build/plugin.js ${Math.round((await stat(join(root, 'build/plugin.js'))).size / 1024)} KB`)
+console.log(
+  `plugin/desktop/plugin.js ${Math.round((await stat(join(root, 'plugin/desktop/plugin.js'))).size / 1024)} KB`,
+)
 
 if (process.argv.includes('--tests')) {
   await build({
