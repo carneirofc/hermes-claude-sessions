@@ -7,6 +7,7 @@
  * Uses the system browser: set CHROMIUM if it is not at /usr/bin/chromium.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -55,6 +56,41 @@ const select = async (p: Page) => {
   for (const name of ['tide-table', 'recipe-import', 'chess-clock']) await first(p, `session ${name}`).click()
   await p.getByLabel('Message to the selected').fill('Please commit what you have, then stop.')
 }
+
+/**
+ * What of the pane lies under the window buttons, at every scroll position. Looks from above, so
+ * a button that is scrolled out of sight doesn't count.
+ */
+const covered = (p: Page): Promise<string[]> =>
+  p.evaluate(() => {
+    const cluster = document.querySelector<HTMLElement>('[data-window-controls]')
+    if (!cluster) return []
+    const { left, top, right, bottom } = cluster.getBoundingClientRect()
+    const found = new Set<string>()
+    const look = () => {
+      for (let x = left + 1; x < right; x += 3) {
+        for (let y = top + 1; y < bottom; y += 3) {
+          const hit = document.elementFromPoint(x, y)?.closest('#pane :is(button, input, select, textarea)')
+          if (hit) found.add(hit.getAttribute('aria-label') ?? (hit.textContent || hit.tagName))
+        }
+      }
+    }
+    cluster.style.pointerEvents = 'none'
+    look()
+    for (const box of document.querySelectorAll<HTMLElement>('#pane *')) {
+      if (box.scrollHeight <= box.clientHeight || getComputedStyle(box).overflowY !== 'auto') continue
+      const before = box.scrollTop
+      for (let y = 0; y < box.scrollHeight - box.clientHeight; y += 12) {
+        box.scrollTop = y
+        look()
+      }
+      box.scrollTop = before
+    }
+    cluster.style.pointerEvents = ''
+    return [...found]
+  })
+
+const settings = (p: Page) => p.getByRole('button', { name: 'Settings', exact: true }).click()
 
 interface Shot {
   name: string
@@ -114,39 +150,65 @@ const SHOTS: Shot[] = [
       await p.getByText('sent').first().waitFor()
     },
   },
-  { name: 'settings', steps: (p) => p.getByRole('button', { name: 'Settings', exact: true }).click() },
+  { name: 'settings', steps: settings },
+  // With the window buttons in the corner. The run fails if they cover anything clickable.
+  { name: 'controls', query: 'controls=classic' },
+  { name: 'controls-portal', query: 'controls=portal' },
+  { name: 'controls-wide', width: 1150, query: 'controls=portal', steps: open('tide-table') },
+  { name: 'controls-tiny', width: 250, query: 'controls=portal' },
+  { name: 'controls-detail', query: 'controls=portal', steps: open('tide-table') },
+  {
+    name: 'controls-editor',
+    height: 560,
+    query: 'controls=portal',
+    steps: async (p) => {
+      await open('greenhouse')(p)
+      await first(p, 'Change name').click()
+    },
+  },
+  { name: 'controls-settings', height: 320, query: 'controls=portal', steps: settings },
 ]
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM ?? '/usr/bin/chromium',
   args: ['--disable-gpu'],
 })
+
+async function take(shot: Shot, theme: 'light' | 'dark'): Promise<void> {
+  const p = await browser.newPage({
+    viewport: { width: shot.width ?? 380, height: shot.height ?? 900 },
+    deviceScaleFactor: docs ? 2 : 1,
+    reducedMotion: 'reduce',
+    locale: 'en-GB',
+    timezoneId: 'UTC',
+  })
+  const errors: string[] = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  p.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  await p.goto(`${pathToFileURL(join(page, 'index.html'))}?${theme}&${shot.query ?? ''}`)
+  await shot.steps?.(p)
+  await p.waitForTimeout(150)
+  const file = docs ? `${shot.name}.png` : `${shot.name}-${theme}.png`
+  await p.screenshot({ path: join(out, file), fullPage: shot.name === 'faces' })
+  const overflow = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  if (overflow > 0) errors.push(`${overflow}px of sideways overflow`)
+  const under = await covered(p)
+  if (under.length) errors.push(`under the window buttons: ${under.join(', ')}`)
+  if (errors.length) throw new Error(`${file}: ${errors.join('; ')}`)
+  console.log(file)
+  await p.close()
+}
+
+const jobs = SHOTS.flatMap((shot) =>
+  (['light', 'dark'] as const).filter((theme) => !docs || shot.docs === theme).map((theme) => () => take(shot, theme)),
+)
 try {
-  for (const shot of SHOTS) {
-    for (const theme of ['light', 'dark'] as const) {
-      if (docs && shot.docs !== theme) continue
-      const p = await browser.newPage({
-        viewport: { width: shot.width ?? 380, height: shot.height ?? 900 },
-        deviceScaleFactor: docs ? 2 : 1,
-        reducedMotion: 'reduce',
-        locale: 'en-GB',
-        timezoneId: 'UTC',
-      })
-      const errors: string[] = []
-      p.on('pageerror', (e) => errors.push(e.message))
-      p.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-      await p.goto(`${pathToFileURL(join(page, 'index.html'))}?${theme}&${shot.query ?? ''}`)
-      await shot.steps?.(p)
-      await p.waitForTimeout(150)
-      const file = docs ? `${shot.name}.png` : `${shot.name}-${theme}.png`
-      await p.screenshot({ path: join(out, file), fullPage: shot.name === 'faces' })
-      const overflow = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
-      if (overflow > 0) errors.push(`${overflow}px of sideways overflow`)
-      if (errors.length) throw new Error(`${file}: ${errors.join('; ')}`)
-      console.log(file)
-      await p.close()
-    }
-  }
+  // Several at a time, using at most half of the machine.
+  await Promise.all(
+    Array.from({ length: Math.min(8, Math.ceil(availableParallelism() / 2)) }, async () => {
+      for (let job = jobs.shift(); job; job = jobs.shift()) await job()
+    }),
+  )
 } finally {
   await browser.close()
 }

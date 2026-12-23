@@ -43,6 +43,31 @@ body {
 #pane {
   height: 100vh;
 }
+/* The desktop's own window buttons, with the sizes of window-controls.tsx and portal-shell.css. */
+[data-window-controls] {
+  position: fixed;
+  z-index: 1600;
+  top: 0;
+  right: 0;
+  display: flex;
+  width: 138px;
+  height: 34px;
+  background: color-mix(in srgb, var(--ui-red) 22%, transparent);
+}
+[data-window-controls] i {
+  display: grid;
+  flex: 1;
+  place-items: center;
+}
+[data-shell="portal"] [data-window-controls] {
+  top: 7px;
+  right: 7px;
+  height: 48px;
+}
+[data-shell="portal"] #pane {
+  height: calc(100vh - 14px);
+  margin: 7px;
+}
 .h-button {
   display: inline-flex;
   flex: none;

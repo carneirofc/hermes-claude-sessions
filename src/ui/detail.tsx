@@ -357,47 +357,49 @@ export function Detail(props: {
             onClick={() => setEditing(!editing)}
           />
         </div>
-        <div className="cs-hero-main">
-          <Face
-            seed={persona.faceSeed}
-            state={session.state}
-            size={104}
-            label={`${persona.name}, ${STATE_LABELS[session.state].toLowerCase()}`}
-          />
-          <div className="cs-hero-text">
-            <h2>{persona.name}</h2>
-            <span className="cs-role" title={persona.archetype.temperament}>
-              {persona.archetype.name}
-            </span>
-            <span className="cs-real">{session.name}</span>
-            <span className="cs-path" title={session.cwd ?? undefined}>
-              {session.cwd ?? 'Unknown folder'}
-            </span>
+        <div className="cs-hero-body">
+          <div className="cs-hero-main">
+            <Face
+              seed={persona.faceSeed}
+              state={session.state}
+              size={104}
+              label={`${persona.name}, ${STATE_LABELS[session.state].toLowerCase()}`}
+            />
+            <div className="cs-hero-text">
+              <h2>{persona.name}</h2>
+              <span className="cs-role" title={persona.archetype.temperament}>
+                {persona.archetype.name}
+              </span>
+              <span className="cs-real">{session.name}</span>
+              <span className="cs-path" title={session.cwd ?? undefined}>
+                {session.cwd ?? 'Unknown folder'}
+              </span>
+            </div>
           </div>
-        </div>
-        <Quip session={session} persona={persona} />
-        <p className="cs-now">{activityText(session, now)}</p>
-        {finished && session.error && <p className="cs-problem">Its last request failed: {session.error}</p>}
-        {editing && (
-          <CharacterEditor id={session.id} persona={persona} custom={custom} onDone={() => setEditing(false)} />
-        )}
-        <Facts session={session} detail={detail} />
-        {Boolean(error) && <p className="cs-problem">{errorText(error)}</p>}
-        <div className="cs-actions">
-          {!finished && <PauseButton session={session} />}
-          <Button size="xs" variant="ghost" onClick={() => void copy(session.id, 'the session ID')}>
-            <Codicon name="copy" /> Copy ID
-          </Button>
-          {finished && (
-            <Button
-              size="xs"
-              variant="ghost"
-              title={session.cwd ? `Run it in ${session.cwd}` : undefined}
-              onClick={() => void copy(`claude --resume ${session.id}`, 'the resume command')}
-            >
-              <Codicon name="terminal" /> Copy resume command
-            </Button>
+          <Quip session={session} persona={persona} />
+          <p className="cs-now">{activityText(session, now)}</p>
+          {finished && session.error && <p className="cs-problem">Its last request failed: {session.error}</p>}
+          {editing && (
+            <CharacterEditor id={session.id} persona={persona} custom={custom} onDone={() => setEditing(false)} />
           )}
+          <Facts session={session} detail={detail} />
+          {Boolean(error) && <p className="cs-problem">{errorText(error)}</p>}
+          <div className="cs-actions">
+            {!finished && <PauseButton session={session} />}
+            <Button size="xs" variant="ghost" onClick={() => void copy(session.id, 'the session ID')}>
+              <Codicon name="copy" /> Copy ID
+            </Button>
+            {finished && (
+              <Button
+                size="xs"
+                variant="ghost"
+                title={session.cwd ? `Run it in ${session.cwd}` : undefined}
+                onClick={() => void copy(`claude --resume ${session.id}`, 'the resume command')}
+              >
+                <Codicon name="terminal" /> Copy resume command
+              </Button>
+            )}
+          </div>
         </div>
       </header>
       <nav className="cs-tabs">

@@ -23,34 +23,36 @@ export function Preferences({ onClose }: { onClose: () => void }) {
         <IconButton icon="arrow-left" label="Back" onClick={onClose} />
         <h2>Settings</h2>
       </div>
-      {TOGGLES.map(([key, label, help]) => (
-        <div className="cs-setting" key={key}>
-          <div>
-            <strong>{label}</strong>
-            <p className="cs-hint">{help}</p>
+      <div className="cs-preferences-body">
+        {TOGGLES.map(([key, label, help]) => (
+          <div className="cs-setting" key={key}>
+            <div>
+              <strong>{label}</strong>
+              <p className="cs-hint">{help}</p>
+            </div>
+            <Switch
+              size="xs"
+              aria-label={label}
+              checked={settings[key]}
+              onCheckedChange={(on) => setSettings({ [key]: on })}
+            />
           </div>
-          <Switch
-            size="xs"
-            aria-label={label}
-            checked={settings[key]}
-            onCheckedChange={(on) => setSettings({ [key]: on })}
+        ))}
+        <div className="cs-setting cs-setting-tall">
+          <strong>Quick replies</strong>
+          <p className="cs-hint">One per line, up to 12. They fill the message box; you still press Send.</p>
+          <Textarea
+            className="cs-textarea"
+            aria-label="Quick replies"
+            rows={6}
+            value={replies}
+            onChange={(e) => change(e.target.value)}
           />
-        </div>
-      ))}
-      <div className="cs-setting cs-setting-tall">
-        <strong>Quick replies</strong>
-        <p className="cs-hint">One per line, up to 12. They fill the message box; you still press Send.</p>
-        <Textarea
-          className="cs-textarea"
-          aria-label="Quick replies"
-          rows={6}
-          value={replies}
-          onChange={(e) => change(e.target.value)}
-        />
-        <div>
-          <Button size="xs" variant="ghost" onClick={() => change(DEFAULTS.quickReplies.join('\n'))}>
-            Restore defaults
-          </Button>
+          <div>
+            <Button size="xs" variant="ghost" onClick={() => change(DEFAULTS.quickReplies.join('\n'))}>
+              Restore defaults
+            </Button>
+          </div>
         </div>
       </div>
     </div>

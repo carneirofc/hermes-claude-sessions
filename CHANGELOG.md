@@ -2,6 +2,12 @@
 
 Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The desktop's own window buttons no longer cover the pane's buttons when it is docked in the top right corner.
+
 ## [2.0.0]
 
 First public release. It replaces version 1 in place: same plugin ID, same routes.

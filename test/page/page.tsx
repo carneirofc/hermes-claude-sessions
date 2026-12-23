@@ -12,6 +12,18 @@ import { fakeRest, NOW } from '../fixtures.ts'
 Date.now = () => NOW
 const query = new URLSearchParams(location.search)
 document.documentElement.classList.toggle('dark', query.has('dark'))
+const controls = query.get('controls')
+if (controls) {
+  // The window buttons as the desktop draws them: classic, or `portal` for the redesign.
+  document.documentElement.setAttribute('data-window-controls-end', '')
+  document.documentElement.dataset.shell = controls
+  const cluster = document.createElement('div')
+  cluster.setAttribute('data-window-controls', '')
+  for (const name of ['chrome-minimize', 'chrome-maximize', 'chrome-close']) {
+    cluster.append(Object.assign(document.createElement('i'), { className: `codicon codicon-${name}` }))
+  }
+  document.body.append(cluster)
+}
 const root = createRoot(document.getElementById('pane') as HTMLElement)
 
 const seeds = Array.from({ length: 40 }, (_, i) => `sample-${i}`)

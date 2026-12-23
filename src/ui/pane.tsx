@@ -8,7 +8,7 @@ import { IconButton } from './bits.tsx'
 import { Broadcast } from './broadcast.tsx'
 import { Cast, unreachable } from './cast.tsx'
 import { Detail } from './detail.tsx'
-import { Now, useClock, useOnScreen, useWidth } from './hooks.ts'
+import { Now, useClearance, useClock, useOnScreen, useWidth } from './hooks.ts'
 import css from './pane.css'
 import { Preferences } from './preferences.tsx'
 
@@ -18,6 +18,7 @@ const WIDE = 680
 export function Pane({ copy }: { copy: (text: string) => Promise<boolean> }) {
   const root = useRef<HTMLDivElement>(null)
   const width = useWidth(root)
+  const clear = useClearance(root)
   const onScreen = useOnScreen()
   const now = useClock(onScreen)
   const settings = useValue($settings)
@@ -115,7 +116,8 @@ export function Pane({ copy }: { copy: (text: string) => Promise<boolean> }) {
       <style>{faces + css}</style>
       <div
         ref={root}
-        className={`cs-root${wide && open ? ' cs-split' : ''}${onScreen && settings.motion ? '' : ' cs-still'}`}
+        className={`cs-root${wide && open ? ' cs-split' : ''}${onScreen && settings.motion ? '' : ' cs-still'}${clear.className}`}
+        style={clear.style}
       >
         {castVisible && running.data && (
           <div className="cs-bar">
