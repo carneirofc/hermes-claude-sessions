@@ -409,6 +409,14 @@
   color: var(--ui-text-tertiary);
   font-size: 11px;
 }
+/* The question is what matters here, so it gets a second line. */
+.cs-row.cs-is-waiting .cs-row-activity {
+  display: -webkit-box;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .cs-finished {
   margin-top: 16px;
 }
