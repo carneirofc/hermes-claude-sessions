@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
+from conftest import load_api
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).parent.parent
@@ -36,6 +37,18 @@ def test_it_refuses_to_start_with_a_path_outside(target, name):
     setattr(target[0].api, name, Path("/nonexistent/real"))
     with pytest.raises(SystemExit, match=f"Refusing to start.*{name} = /nonexistent/real"):
         dast_target.check_isolated(target[0])
+
+
+def test_it_refuses_before_it_uses_the_backend(tmp_path, monkeypatch):
+    def leaky(root):
+        api = load_api(root)
+        api.CLAUDE = Path("/nonexistent/real")
+        return api
+
+    monkeypatch.setattr(dast_target, "load_api", leaky)
+    monkeypatch.setattr(dast_target, "fill", lambda machine: pytest.fail("it went on"))
+    with pytest.raises(SystemExit, match="Refusing to start"):
+        dast_target.build(tmp_path)
 
 
 def test_it_refuses_a_way_out_in_the_data(target):

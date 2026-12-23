@@ -23,6 +23,13 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 # ghcr.io/zaproxy/zaproxy:stable with ZAP 2.17.1, looked up on 2026-12-23.
 ZAP = "ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c"
+# More attacks per input. ZAP's script has no option for it, only this hook.
+STRONGER = """\
+def zap_active_scan(zap, target, policy):
+    for rule in zap.ascan.scanners(policy):
+        zap.ascan.set_scanner_attack_strength(rule["id"], "HIGH", policy)
+"""
+CONTAINER = f"cs-dast-zap-{os.getpid()}"
 
 
 def api(url: str, out: Path, deep: bool) -> list[str]:
@@ -46,12 +53,12 @@ def zap(url: str, out: Path, deep: bool) -> list[str]:
     # 1 + 2 + 16: attack the query, the body and the path. ZAP leaves out the path, where the session ID is.
     settings = f"-silent -config scanner.injectable=19 -config scanner.maxScanDurationInMins={minutes}"
     if deep:
-        settings += " -config scanner.strength=HIGH"
+        (out / "hooks.py").write_text(STRONGER)
     return [
-        *("podman", "run", "--rm", "--init", "--name", f"cs-dast-zap-{port}", f"--network={network}"),
+        *("podman", "run", "--rm", "--name", CONTAINER, f"--network={network}"),
         *("--userns=keep-id:uid=1000,gid=1000", "--volume", f"{out}:/zap/wrk:rw", ZAP),
         *("zap-api-scan.py", "-t", f"{url}/openapi.json", "-f", "openapi", "-c", "dast_zap.tsv"),
-        *("-J", "zap.json", "-r", "zap.html", "-z", settings),
+        *("-J", "zap.json", "-r", "zap.html", "-z", settings, *(("--hook", "hooks.py") if deep else ())),
     ]
 
 
@@ -86,9 +93,11 @@ def main() -> int:
         scanner = subprocess.Popen(scan)
         code = scanner.wait()
     finally:
-        # Also when this is stopped early. Podman passes the signal on to its container.
+        # Also when this is stopped early. ZAP ignores the signal that ends the others.
+        if options.scan == "zap" and scanner and scanner.poll() is None:
+            subprocess.run(["podman", "rm", "--force", "--time", "0", CONTAINER], stdout=subprocess.DEVNULL)
         for process in (scanner, target):
-            if process and process.poll() is None:
+            if process:
                 process.terminate()
                 process.wait()
 

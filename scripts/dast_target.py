@@ -6,8 +6,8 @@
 A scanner calls every route with every ID it finds, and the real backend can freeze and message
 live sessions. So this one is built on the fake machine of the tests, and kept away from the real
 one twice: it refuses to start while the backend still names a path outside the temporary folder,
-and from then on Python itself refuses to start a process, signal one, connect anywhere else,
-write anywhere else, or read where the real sessions are.
+and from then on Python itself refuses to start a process, signal one, connect anywhere else, open
+a file elsewhere for writing, or read where the real sessions are.
 
 On exit it reports how often each route answered with which status.
 """
@@ -254,10 +254,12 @@ class Calls:
 
 def build(root: Path) -> tuple[Machine, FastAPI]:
     machine = Machine(root, load_api(root))
+    check_isolated(machine)  # before the backend is used at all, and again once there is data
     seeds = fill(machine)
     machine.api.subprocess.run = staticmethod(systemctl(machine))
     app = FastAPI(title="Claude Sessions backend over a fake machine")
     app.include_router(machine.api.router, prefix=PREFIX)
+    check_isolated(machine)
     seeded(app.openapi(), seeds)  # FastAPI keeps and serves this very object
     return machine, app
 
@@ -278,7 +280,6 @@ def main() -> int:
     received: list[dict] = []
     try:
         machine, app = build(root)
-        check_isolated(machine)
         # Where an untouched copy of the backend would look on this machine.
         real = [value for value in runpy.run_path(str(SOURCE)).values() if isinstance(value, Path)]
         sys.dont_write_bytecode = True

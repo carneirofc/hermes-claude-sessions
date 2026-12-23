@@ -1,0 +1,88 @@
+name: Dynamic scans
+
+# Attacks the running plugin: the backend over a fake machine, and the pane over hostile text.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "plugin/**"
+      - "src/**"
+      - "scripts/dast*"
+      - "scripts/page.ts"
+      - "test/page/**"
+      - "test/{fixtures,hostile}.ts"
+      - "test/sdk.tsx"
+      - "tests/conftest.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/dast.yml"
+  # Weekly it goes deeper, with new random calls.
+  schedule:
+    - cron: "41 5 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dast-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DEPTH: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--deep' || '' }}
+
+jobs:
+  backend:
+    name: Backend (${{ matrix.scan }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        scan: [api, zap]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+      - run: uv sync --locked --group dast
+      - run: uv run --group dast python scripts/dast.py "$SCAN" $DEPTH
+        env:
+          SCAN: ${{ matrix.scan }}
+          # Nothing else runs on this machine, so ZAP needs no network of its own.
+          ZAP_NETWORK: host
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: dast-${{ matrix.scan }}
+          path: build/dast/
+          retention-days: 30
+
+  pane:
+    name: Pane (hostile text)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/dast_pane.ts
+        env:
+          CHROMIUM: /usr/bin/google-chrome
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: dast-pane
+          path: build/dast/
+          retention-days: 30
