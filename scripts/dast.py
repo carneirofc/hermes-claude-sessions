@@ -48,7 +48,7 @@ def zap(url: str, out: Path, deep: bool) -> list[str]:
     # By default the container has its own network, where only this one port leads to this machine:
     # other local servers, such as a real Hermes, are out of reach. ZAP_NETWORK=host is for CI.
     network = os.environ.get("ZAP_NETWORK", f"pasta:-T,{port}")
-    minutes = 30 if deep else 5
+    minutes = 30 if deep else 10  # far more than it needs: ZAP drops the rest of its rules at this limit
     # -silent: no updates and no telemetry, so the digest also pins the rules.
     # 1 + 2 + 16: attack the query, the body and the path. ZAP leaves out the path, where the session ID is.
     settings = f"-silent -config scanner.injectable=19 -config scanner.maxScanDurationInMins={minutes}"
