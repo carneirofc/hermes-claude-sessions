@@ -15,6 +15,7 @@
     "format": "biome check --write .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node scripts/build.ts --tests && node --import ./test/dom.ts --test \"build/test/*.test.js\"",
+    "check:sdk": "node scripts/check-sdk.ts",
     "screenshots": "node scripts/screenshots.ts"
   },
   "devDependencies": {

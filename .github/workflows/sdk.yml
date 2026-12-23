@@ -1,0 +1,29 @@
+name: Desktop SDK
+
+# The desktop refuses the whole plugin if it imports something the SDK no longer exports.
+# That can break without a change here, so it is also checked every week.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: ["src/**", "types/**", "scripts/build.ts", "scripts/check-sdk.ts", ".github/workflows/sdk.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  imports:
+    name: Imports exist in Hermes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm check:sdk
