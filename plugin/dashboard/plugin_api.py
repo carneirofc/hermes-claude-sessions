@@ -983,7 +983,10 @@ def _freezer(session_id: str, verb: str) -> dict:
         raise HTTPException(409, "This session shares its process group with another app, so it can't be paused.")
     env = {**os.environ, "XDG_RUNTIME_DIR": str(RUNTIME), "DBUS_SESSION_BUS_ADDRESS": f"unix:path={RUNTIME}/bus"}
     try:
-        done = subprocess.run(["systemctl", "--user", verb, unit], env=env, capture_output=True, text=True, timeout=30)
+        # No shell, and UNIT_NAME keeps the unit from being an option or a pattern. Where systemctl
+        # is depends on the distribution, and whoever controls our PATH already controls us.
+        command = ["systemctl", "--user", verb, unit]
+        done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)  # noqa: S603
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise HTTPException(502, f"systemctl {verb} failed: {exc}") from exc
     if done.returncode:
