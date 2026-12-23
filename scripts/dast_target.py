@@ -257,7 +257,8 @@ def build(root: Path) -> tuple[Machine, FastAPI]:
     check_isolated(machine)  # before the backend is used at all, and again once there is data
     seeds = fill(machine)
     machine.api.subprocess.run = staticmethod(systemctl(machine))
-    app = FastAPI(title="Claude Sessions backend over a fake machine")
+    # Without FastAPI's pages of documentation: the plugin has no pages, and a scanner finds these.
+    app = FastAPI(title="Claude Sessions backend over a fake machine", docs_url=None, redoc_url=None)
     app.include_router(machine.api.router, prefix=PREFIX)
     check_isolated(machine)
     seeded(app.openapi(), seeds)  # FastAPI keeps and serves this very object
