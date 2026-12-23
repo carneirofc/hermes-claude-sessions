@@ -245,7 +245,7 @@ test('storage survives junk and stays bounded', () => {
 })
 
 test('the bundle imports only what the desktop loader provides', () => {
-  const bundle = readFileSync('build/plugin.js', 'utf8')
+  const bundle = readFileSync('plugin/desktop/plugin.js', 'utf8')
   const imports = [...bundle.matchAll(/^import .*? from "([^"]+)";?$/gm)].map((m) => m[1])
   assert.deepEqual([...new Set(imports)].sort(), ['@hermes/plugin-sdk', 'react', 'react/jsx-runtime'])
   assert.ok(!/\bimport\(|\brequire\(/.test(bundle))
