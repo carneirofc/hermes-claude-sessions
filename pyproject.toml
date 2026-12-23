@@ -25,3 +25,5 @@ ignore = ["B904"]
 [tool.ruff.lint.per-file-ignores]
 # Plain asserts are how pytest works.
 "tests/*" = ["S101"]
+# It starts the scanners: fixed commands, without a shell.
+"scripts/dast.py" = ["S603", "S607"]

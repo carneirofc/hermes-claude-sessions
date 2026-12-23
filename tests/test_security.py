@@ -156,8 +156,14 @@ def test_a_tool_input_does_not_grow_when_it_is_laid_out(machine, client, monkeyp
     session = machine.session()
     append(machine.transcript(session, prompt("hi")), call('{"a": ' + "[" * 90 + "1," * 200_000 + "1" + "]" * 90 + "}"))
     ref = client.get(f"sessions/{session}/events").json()["events"][-1]["ref"]
-    built = []
-    monkeypatch.setattr(machine.api.json, "dumps", lambda *a, **k: built.append(a) or "")
+    built, dumps = [], json.dumps
+
+    def watched(*args, **options):
+        if options.get("indent"):
+            built.append(args)
+        return dumps(*args, **options)
+
+    monkeypatch.setattr(machine.api.json, "dumps", watched)
     entry = client.get(f"sessions/{session}/entry", params={"ref": ref}).json()
     assert entry["truncated"]
     assert len(entry["text"]) == machine.api.ENTRY_CHARS
