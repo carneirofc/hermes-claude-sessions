@@ -14,16 +14,29 @@ def test_kinds(machine, client):
     queued = {"type": "queued_command", "prompt": [{"type": "text", "text": "also this"}], "origin": {"kind": "human"}}
     notice = {"type": "queued_command", "prompt": "task ended", "origin": {"kind": "task-notification"}}
     machine.transcript(
-        session, prompt("please start"), prompt("<command-name>/clear</command-name>"), prompt(PEER),
+        session,
+        prompt("please start"),
+        prompt("<command-name>/clear</command-name>"),
+        prompt(PEER),
         {"type": "attachment", "attachment": {"type": "queued_command", "prompt": PEER}},
-        {"type": "attachment", "attachment": queued}, {"type": "attachment", "attachment": notice},
-        {**prompt("summary"), "isCompactSummary": True}, {**text("side"), "isSidechain": True},
-        text("on it"), tool("Bash", description="List files", command="ls"),
-        {**text("API Error"), "isApiErrorMessage": True})
+        {"type": "attachment", "attachment": queued},
+        {"type": "attachment", "attachment": notice},
+        {**prompt("summary"), "isCompactSummary": True},
+        {**text("side"), "isSidechain": True},
+        text("on it"),
+        tool("Bash", description="List files", command="ls"),
+        {**text("API Error"), "isApiErrorMessage": True},
+    )
     events = client.get(f"sessions/{session}/events").json()["events"]
     assert [(e["kind"], e["text"]) for e in events] == [
-        ("prompt", "please start"), ("note", "hello there"), ("note", "hello there"), ("prompt", "also this"),
-        ("text", "on it"), ("tool", "Bash  List files"), ("error", "API Error")]
+        ("prompt", "please start"),
+        ("note", "hello there"),
+        ("note", "hello there"),
+        ("prompt", "also this"),
+        ("text", "on it"),
+        ("tool", "Bash  List files"),
+        ("error", "API Error"),
+    ]
 
 
 def test_paging_walks_the_whole_file_once(machine, client):
@@ -71,8 +84,9 @@ def test_bad_refs(machine, client, ref):
     assert client.get(f"sessions/{session}/entry", params={"ref": ref}).status_code in (404, 422)
 
 
-@pytest.mark.parametrize("session_id", [
-    "..%2F..%2Fsecret", "*", "-" * 35, "/" * 36, "%2e%2e%2f" * 12, "g" * 36, str(uuid.uuid4()) + "%0a"])
+@pytest.mark.parametrize(
+    "session_id", ["..%2F..%2Fsecret", "*", "-" * 35, "/" * 36, "%2e%2e%2f" * 12, "g" * 36, str(uuid.uuid4()) + "%0a"]
+)
 @pytest.mark.parametrize("route", ["events", "detail", "entry?ref=0.0"])
 def test_no_path_traversal(machine, client, session_id, route):
     (machine.root / "claude/secret.jsonl").write_text(json.dumps(text("secret")) + "\n")

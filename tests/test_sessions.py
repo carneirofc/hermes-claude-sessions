@@ -30,18 +30,21 @@ def test_a_reused_pid_or_bad_id_is_not_a_session(machine, client):
     assert client.get("sessions").json()["sessions"] == []
 
 
-@pytest.mark.parametrize(("name", "args", "state"), [
-    ("Read", {"file_path": "/a/b.py"}, "reading"),
-    ("mcp__docs__query-docs", {"query": "x"}, "reading"),
-    ("mcp__docs__budget_update", {"query": "x"}, "working"),
-    ("Edit", {"file_path": "/a/b.py"}, "editing"),
-    ("Bash", {"command": "ls -la"}, "running"),
-    ("Bash", {"command": "cd app && CI=1 pnpm run build:web"}, "building"),
-    ("Bash", {"command": "cargo build --release"}, "building"),
-    ("Bash", {"command": "git commit -m 'make build faster'"}, "running"),
-    ("Agent", {"description": "Look around"}, "working"),
-    ("AskUserQuestion", {}, "waiting"),
-])
+@pytest.mark.parametrize(
+    ("name", "args", "state"),
+    [
+        ("Read", {"file_path": "/a/b.py"}, "reading"),
+        ("mcp__docs__query-docs", {"query": "x"}, "reading"),
+        ("mcp__docs__budget_update", {"query": "x"}, "working"),
+        ("Edit", {"file_path": "/a/b.py"}, "editing"),
+        ("Bash", {"command": "ls -la"}, "running"),
+        ("Bash", {"command": "cd app && CI=1 pnpm run build:web"}, "building"),
+        ("Bash", {"command": "cargo build --release"}, "building"),
+        ("Bash", {"command": "git commit -m 'make build faster'"}, "running"),
+        ("Agent", {"description": "Look around"}, "working"),
+        ("AskUserQuestion", {}, "waiting"),
+    ],
+)
 def test_state_follows_the_open_tool(machine, client, name, args, state):
     machine.transcript(machine.session(), prompt("go"), tool(name, **args))
     row = only(client)
@@ -166,7 +169,8 @@ def test_build_lock_holder_and_queue(machine, client):
     inode = os.stat(path).st_ino
     (machine.root / "proc/locks").write_text(
         f"1: FLOCK  ADVISORY  WRITE {holder} 00:1f:{inode} 0 EOF\n"
-        f"1: -> FLOCK  ADVISORY  WRITE {machine.pid} 00:1f:{inode} 0 EOF\n")
+        f"1: -> FLOCK  ADVISORY  WRITE {machine.pid} 00:1f:{inode} 0 EOF\n"
+    )
     rows = {r["id"]: r for r in client.get("sessions").json()["sessions"]}
     assert (rows[first]["build"], rows[first]["state"]) == ("building", "building")
     assert (rows[second]["build"], rows[second]["state"]) == ("queued", "queued")
@@ -206,7 +210,8 @@ def test_todos_fall_back_to_the_transcript(machine, client):
     todos = [{"content": "Draw", "status": "in_progress", "activeForm": "Drawing"}]
     machine.transcript(session, tool("TodoWrite", todos=todos))
     assert client.get(f"sessions/{session}/detail").json()["todos"] == [
-        {"text": "Draw", "status": "in_progress", "active": "Drawing"}]
+        {"text": "Draw", "status": "in_progress", "active": "Drawing"}
+    ]
 
 
 def test_subagents(machine, client):
@@ -214,10 +219,12 @@ def test_subagents(machine, client):
     folder = machine.transcript(session, text("x")).with_suffix("") / "subagents"
     folder.mkdir(parents=True)
     for name, finished in (("agent-a", False), ("agent-b", True)):
-        (folder / f"{name}.meta.json").write_text(json.dumps(
-            {"agentType": "Explore", "description": f"Look at {name}", "finished": finished}))
-        (folder / f"{name}.jsonl").write_text(json.dumps(
-            {"isSidechain": True, "timestamp": stamp(), **tool("Grep", pattern="needle")}) + "\n")
+        (folder / f"{name}.meta.json").write_text(
+            json.dumps({"agentType": "Explore", "description": f"Look at {name}", "finished": finished})
+        )
+        (folder / f"{name}.jsonl").write_text(
+            json.dumps({"isSidechain": True, "timestamp": stamp(), **tool("Grep", pattern="needle")}) + "\n"
+        )
     agents = {a["id"]: a for a in client.get(f"sessions/{session}/detail").json()["subagents"]}
     assert (agents["agent-a"]["state"], agents["agent-a"]["activity"]["what"]) == ("reading", "needle")
     assert (agents["agent-b"]["running"], agents["agent-b"]["state"]) == (False, "finished")

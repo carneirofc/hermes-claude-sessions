@@ -490,8 +490,14 @@ def _events(line: bytes, at_byte: int, limit: int = TEXT_CHARS, full: bool = Fal
     key = entry.get("uuid") or at or ""
 
     def event(suffix: str, kind: str, text: str, part: int, more: bool = False) -> dict:
-        return {"id": f"{key}{suffix}", "at": at, "kind": kind, "text": text[:limit],
-                "more": more or len(text) > limit, "ref": f"{at_byte}.{part}"}
+        return {
+            "id": f"{key}{suffix}",
+            "at": at,
+            "kind": kind,
+            "text": text[:limit],
+            "more": more or len(text) > limit,
+            "ref": f"{at_byte}.{part}",
+        }
 
     if entry.get("type") != "assistant":
         said = _incoming(entry)
@@ -551,8 +557,13 @@ def _state(status: str, frozen: bool, build: str | None, digest: Digest | None, 
     last = digest.last_tool if digest and status != "idle" else None
     if shown is None and last and now - (last.get("endedAt") or 0) < JUST_ENDED_MS:
         shown = last  # most tools finish between two polls: show one a moment longer, marked as done
-    activity = shown and {"tool": shown["tool"], "what": shown["what"], "startedAt": shown["startedAt"],
-                          "running": bool(calls), "parallel": len(calls)}
+    activity = shown and {
+        "tool": shown["tool"],
+        "what": shown["what"],
+        "startedAt": shown["startedAt"],
+        "running": bool(calls),
+        "parallel": len(calls),
+    }
 
     def result(state: str, since: int | None = None) -> dict:
         return {"state": state, "since": since, "activity": activity}
@@ -586,8 +597,13 @@ def _todos(session_id: str, digest: Digest | None) -> list[dict]:
     for item in map(_dict, raw):
         text = item.get("subject") or item.get("content")
         if text and item.get("status") in ("pending", "in_progress", "completed"):
-            rows.append({"text": str(text)[:300], "status": item["status"],
-                         "active": str(item.get("activeForm") or "")[:300] or None})
+            rows.append(
+                {
+                    "text": str(text)[:300],
+                    "status": item["status"],
+                    "active": str(item.get("activeForm") or "")[:300] or None,
+                }
+            )
     return rows[:MAX_TODOS]
 
 
@@ -609,17 +625,22 @@ def _subagents(path: Path | None, live: bool) -> list[dict]:
         quiet = int((time.time() - modified) * 1000)
         running = live and not meta.get("finished") and quiet < SUBAGENT_LIVE_MS
         digest = _digest(file, SMALL_TAIL_BYTES, sidechain=True) if running else None
-        state = _state("busy", False, None, digest, quiet) if running else {
-            "state": "finished", "since": None, "activity": None}
-        rows.append({
-            "id": file.stem,
-            "type": str(meta.get("agentType") or "subagent")[:80],
-            "description": str(meta.get("description") or "")[:200],
-            "model": (digest and digest.model) or meta.get("model"),
-            "running": running,
-            "lastActivity": int(modified * 1000),
-            **state,
-        })
+        state = (
+            _state("busy", False, None, digest, quiet)
+            if running
+            else {"state": "finished", "since": None, "activity": None}
+        )
+        rows.append(
+            {
+                "id": file.stem,
+                "type": str(meta.get("agentType") or "subagent")[:80],
+                "description": str(meta.get("description") or "")[:200],
+                "model": (digest and digest.model) or meta.get("model"),
+                "running": running,
+                "lastActivity": int(modified * 1000),
+                **state,
+            }
+        )
     return rows
 
 
@@ -792,8 +813,10 @@ def send_message(session_id: str, note: Note) -> dict:
         "msgV": 1,
         "msg_id": message_id,
         "type": "user",
-        "message": {"role": "user", "content":
-                    f'<cross-session-message from-name="hermes-desktop">\n{body}\n</cross-session-message>'},
+        "message": {
+            "role": "user",
+            "content": f'<cross-session-message from-name="hermes-desktop">\n{body}\n</cross-session-message>',
+        },
         "priority": "next",
     }
     try:

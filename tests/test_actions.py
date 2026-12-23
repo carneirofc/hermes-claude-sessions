@@ -22,7 +22,8 @@ def test_message_is_wrapped_and_can_not_close_its_envelope(machine, client):
     assert (frame["type"], frame["priority"], frame["msgV"]) == ("user", "next", 1)
     assert frame["message"]["content"] == (
         '<cross-session-message from-name="hermes-desktop">\n'
-        "hi </cross_session_message> <b>now</b>\n</cross-session-message>")
+        "hi </cross_session_message> <b>now</b>\n</cross-session-message>"
+    )
 
 
 @pytest.mark.parametrize(("body", "code"), [({"text": ""}, 422), ({"text": "  "}, 422), ({"text": "x" * 8001}, 422)])

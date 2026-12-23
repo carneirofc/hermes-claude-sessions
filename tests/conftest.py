@@ -52,8 +52,17 @@ class Machine:
         (folder / "cgroup.events").write_text("populated 1\nfrozen 0\n")
         with (folder / "cgroup.procs").open("a") as f:
             f.write(f"{self.pid}\n")
-        entry = {"pid": self.pid, "sessionId": session_id, "cwd": cwd, "procStart": start, "status": status,
-                 "startedAt": 1, "statusUpdatedAt": int(time.time() * 1000), "name": "demo", **extra}
+        entry = {
+            "pid": self.pid,
+            "sessionId": session_id,
+            "cwd": cwd,
+            "procStart": start,
+            "status": status,
+            "startedAt": 1,
+            "statusUpdatedAt": int(time.time() * 1000),
+            "name": "demo",
+            **extra,
+        }
         (self.root / f"claude/sessions/{self.pid}.json").write_text(json.dumps(entry))
         return session_id
 
@@ -114,8 +123,9 @@ def machine(monkeypatch):
     def no_systemctl(*args, **kwargs):
         raise AssertionError("a test reached subprocess.run without replacing it")
 
-    monkeypatch.setattr(api, "subprocess", type("Fake", (), {
-        "run": staticmethod(no_systemctl), "TimeoutExpired": TimeoutError}))
+    monkeypatch.setattr(
+        api, "subprocess", type("Fake", (), {"run": staticmethod(no_systemctl), "TimeoutExpired": TimeoutError})
+    )
     fake = Machine(root, api)
     yield fake
     for server in fake.sockets:
