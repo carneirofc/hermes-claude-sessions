@@ -1,5 +1,7 @@
 # Claude Sessions for Hermes Desktop
 
+[![CI](https://github.com/carneirofc/hermes-claude-sessions/actions/workflows/ci.yml/badge.svg)](https://github.com/carneirofc/hermes-claude-sessions/actions/workflows/ci.yml)
+
 A [Hermes](https://github.com/NousResearch/hermes-agent) Desktop pane that shows the Claude Code sessions running on your
 machine as a cast of characters. Each one has its own face, name and temperament, and its expression follows what the
 session is really doing. You can read along, send messages, and pause or resume.
@@ -35,7 +37,13 @@ offered for finished sessions, because resuming a running one creates a second c
 
 ## Install
 
-You need Linux, Hermes with its desktop app, Python 3.11+, Node 22.18+ and pnpm.
+You need Linux, Hermes with its desktop app, and Python 3.11+.
+
+**From a release:** download the zip from [Releases](https://github.com/carneirofc/hermes-claude-sessions/releases), unpack
+it, and run the two `install.py` lines below in its folder. To check where the zip came from, run
+`gh attestation verify FILE.zip --repo carneirofc/hermes-claude-sessions`.
+
+**From source:** you also need Node 22.18+ and pnpm.
 
 ```sh
 git clone https://github.com/carneirofc/hermes-claude-sessions
@@ -126,7 +134,15 @@ Hermes backend. If that backend is reachable from elsewhere, whoever can sign in
 pnpm lint && pnpm typecheck && pnpm test
 uv run ruff check && uv run pytest
 pnpm screenshots    # needs Chromium; writes to build/shots/
+pnpm check:sdk      # after a build: does Hermes still export what the pane imports?
 ```
+
+CI runs all of these, and keeps the screenshots of each run as a download. The SDK check also runs weekly, because a change
+in Hermes can break the pane without a change here.
+
+**To release:** set the version in `package.json`, `pyproject.toml`, `backend/plugin.yaml` and
+`backend/dashboard/manifest.json`, run `uv lock`, add the version to the changelog, then push a tag such as `v2.1.0`. A test
+fails if the versions differ.
 
 The pane is TypeScript in `src/`, bundled into one file because the desktop loads exactly one. The backend is one file,
 `backend/dashboard/plugin_api.py`, because Hermes loads it by path. Tests use fake sessions, sockets and systemd, and
