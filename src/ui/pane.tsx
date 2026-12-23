@@ -1,6 +1,6 @@
 /** The pane: polling, layout and which view is open. */
 import { EmptyState, useQuery, useValue } from '@hermes/plugin-sdk'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { backend, errorText, ID, SESSIONS_KEY, type Session } from '../backend.ts'
 import faces from '../faces/faces.css'
 import { $custom, $settings, loadSelected, saveSelected, setSettings, settleNames } from '../store.ts'
@@ -77,7 +77,7 @@ export function Pane({ copy }: { copy: (text: string) => Promise<boolean> }) {
   const castVisible = !preferences && (wide || !open || chosen !== null)
   const problem = running.error ? errorText(running.error) : null
 
-  let body = null
+  let body: ReactNode = null
   if (!running.data) {
     body = problem ? (
       <EmptyState

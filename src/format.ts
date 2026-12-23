@@ -96,6 +96,7 @@ export function activityText(s: Pick<Session, 'state' | 'activity'> & Partial<Se
     if (reason) return `Needs: ${reason}`
     if (s.question) return s.question
     if (activity?.tool === 'AskUserQuestion') return 'Asked you a question'
+    // biome-ignore lint/security/noSecrets: the name of a tool, not a key
     if (activity?.tool === 'ExitPlanMode') return 'Wants its plan approved'
     if (s.waitingFor?.trim().toLowerCase() !== 'permission prompt') return 'Needs your input'
     // With several calls open there is no telling which one it asks about.
