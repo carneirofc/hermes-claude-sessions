@@ -49,19 +49,22 @@ export function hostileRest(payload: string, broken: boolean) {
   const fail = new Error(payload)
   return fakeRest(
     broken
-      ? { '/': fail }
-      : {
-          '/pause': fail,
-          [`${first.id}/message`]: fail,
-          '/detail': (path: string) => ({
-            ...poison(DETAIL, payload),
-            asking: path.includes(planner.id) ? { kind: 'plan', plan: payload } : poison(ASKING, payload),
-          }),
-          '/events': { events: poison([...failure, ...EVENTS], payload), older: 100 },
-          '/entry': { text: `${payload}\n${payload}`, truncated: true },
-          '/finished': { sessions: poison(FINISHED, payload), hours: 48, cut: true },
+      ? [['/', fail]]
+      : [
+          ['/pause', fail],
+          [`${first.id}/message`, fail],
+          [
+            '/detail',
+            (path: string) => ({
+              ...poison(DETAIL, payload),
+              asking: path.includes(planner.id) ? { kind: 'plan', plan: payload } : poison(ASKING, payload),
+            }),
+          ],
+          ['/events', { events: poison([...failure, ...EVENTS], payload), older: 100 }],
+          ['/entry', { text: `${payload}\n${payload}`, truncated: true }],
+          ['/finished', { sessions: poison(FINISHED, payload), hours: 48, cut: true }],
           // The backend only sends fixed sentences here, so this one is never long.
-          '/sessions': { api: 2, sessions, warning: payload.slice(0, 200) },
-        },
+          ['/sessions', { api: 2, sessions, warning: payload.slice(0, 200) }],
+        ],
   )
 }
