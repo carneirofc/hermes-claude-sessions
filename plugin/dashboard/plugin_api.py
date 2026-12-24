@@ -224,22 +224,26 @@ def _settings() -> dict:
 
 
 def _alive(entry: dict) -> bool:
-    """True when the pid still belongs to the process that registered (pids get reused)."""
+    """True when the pid still belongs to the process that registered (pids get reused), and to our user."""
+    proc = PROC / str(entry["pid"])
     try:
-        fields = (PROC / str(entry["pid"]) / "stat").read_text().rsplit(")", 1)[1].split()
-        return fields[19] == str(entry.get("procStart"))
+        started = (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
+        # Not the owner of the folder: that is root for a process that can't be dumped.
+        user = (proc / "status").read_text().split("\nUid:", 1)[1].split()[0]
+        return started == str(entry.get("procStart")) and user == str(UID)
     except (OSError, ValueError, IndexError):
         return False
 
 
 def _registry() -> list[dict]:
+    """The running sessions. Each file is named after its process, so no two can claim the same one."""
     entries = []
     for path in (CLAUDE / "sessions").glob("*.json"):
         entry = _dict(_json_file(path))
         session_id = entry.get("sessionId")
         if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
             continue
-        if _number(entry.get("pid")) and _alive(entry):
+        if _number(entry.get("pid")) and path.stem == str(entry["pid"]) and _alive(entry):
             entries.append(entry)
     return entries
 
@@ -624,6 +628,14 @@ def _find(session_id: str) -> dict:
     raise HTTPException(404, "That session is no longer running.")
 
 
+def _target(session_id: str) -> dict:
+    """The session to act on. Reading may go wrong between two that share an ID, but this may not."""
+    entry = _find(session_id)
+    if sum(other["sessionId"] == session_id for other in _registry()) > 1:
+        raise HTTPException(409, "Two running processes claim this session, so it is not clear which one you mean.")
+    return entry
+
+
 def _readable(session_id: str) -> tuple[dict | None, Path | None]:
     """(registry entry or None, transcript) for a running or finished session."""
     try:
@@ -982,13 +994,13 @@ def session_entry(session_id: str, ref: str = Query(pattern=r"^[0-9]{1,15}\.[0-9
         {
             400: "The body is not text at all",
             404: "The session is not running",
-            409: "It is paused, or has no inbox that is safe to write to",
+            409: "It is paused, its ID is claimed twice, or it has no inbox that is safe to write to",
             502: "Its inbox did not take the message",
         }
     ),
 )
 def send_message(session_id: str, note: Note) -> dict:
-    entry = _find(session_id)
+    entry = _target(session_id)
     text = note.text.strip()
     if _frozen(_cgroup(entry["pid"])):
         raise HTTPException(409, "This session is paused. Resume it before sending a message.")
@@ -1017,8 +1029,9 @@ def send_message(session_id: str, note: Note) -> dict:
             conn.settimeout(5)
             conn.connect(str(path))
             # The path may have been replaced since it was checked, so ask who is really listening.
-            _, peer, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-            if peer != UID:
+            # It must be the session itself: the entry may name the inbox of another one.
+            pid, user, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            if (pid, user) != (entry["pid"], UID):
                 raise HTTPException(409, "This session's inbox failed a safety check.")
             conn.sendall(json.dumps(frame).encode() + b"\n")
     except OSError as exc:
@@ -1027,7 +1040,7 @@ def send_message(session_id: str, note: Note) -> dict:
 
 
 def _freezer(session_id: str, verb: str) -> dict:
-    entry = _find(session_id)
+    entry = _target(session_id)
     cgroup = _cgroup(entry["pid"])
     unit = _unit(cgroup)
     if unit is None:
@@ -1046,7 +1059,11 @@ def _freezer(session_id: str, verb: str) -> dict:
 
 
 FREEZER = _problems(
-    {404: "The session is not running", 409: "It shares its unit with another app", 502: "systemctl failed"}
+    {
+        404: "The session is not running",
+        409: "It shares its unit with another app, or its ID is claimed twice",
+        502: "systemctl failed",
+    }
 )
 
 

@@ -23,7 +23,9 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
   session.
 - Links that lead out of Claude's folders are no longer followed, even when they change after the check.
 - Characters that change the text direction are dropped from session names, so a name can't reorder the line it is on.
-- Before a message is sent, the process behind the inbox is checked, not only the path.
+- Before a message is sent, the process behind the inbox is checked, not only the path. It must be the session itself.
+- A registry file only counts for the process it is named after, and only if that process is yours, so one session can no
+  longer stand in for another. If two running processes claim the same session, it can be read, but not messaged or paused.
 - Hostile Markdown can no longer freeze or crash the pane.
 
 ### Changed

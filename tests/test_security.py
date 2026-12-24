@@ -257,6 +257,40 @@ def test_direction_characters_in_a_name_are_dropped(machine, client):
     assert [r["name"] for r in client.get("finished").json()["sessions"]] == ["xy"]
 
 
+# -- whose process it is --------------------------------------------------------
+
+
+def test_an_entry_must_be_in_the_file_of_its_process(machine, client):
+    """Claude Code names each file after the process. Any other file could claim someone else's."""
+    real = machine.session()
+    folder = machine.root / "claude/sessions"
+    entry = json.loads((folder / f"{machine.pid}.json").read_text())
+    claims = {n: str(n) * 8 + "-0000-4000-8000-000000000000" for n in range(1, 4)}
+    for n, name in enumerate((f"0{machine.pid}", "copy", "1"), 1):
+        (folder / f"{name}.json").write_text(json.dumps({**entry, "sessionId": claims[n]}))
+    assert [r["id"] for r in client.get("sessions").json()["sessions"]] == [real]
+    assert client.post(f"sessions/{claims[1]}/pause").status_code == 404
+
+
+def test_a_process_of_another_user_is_not_a_session(machine, client):
+    """systemctl --user would act on our own unit of the same name."""
+    machine.session()
+    status = machine.root / f"proc/{machine.pid}/status"
+    status.write_text(f"Name:\tx\nUid:\t{os.getuid() + 1}\t0\t0\t0\n")
+    assert client.get("sessions").json()["sessions"] == []
+
+
+def test_an_id_that_two_processes_claim_is_only_read(machine, client):
+    """Resuming a running session does this too. Either process could be the one that was meant."""
+    path, _ = machine.inbox()
+    session = machine.session(messagingSocketPath=path)
+    machine.session(unit="cc-other.service", sessionId=session)
+    views(client, session)
+    for action in ("pause", "resume", "message"):
+        answer = client.post(f"sessions/{session}/{action}", json={"text": "x"})
+        assert (answer.status_code, "Two running" in answer.json()["detail"]) == (409, True)
+
+
 # -- the inbox socket ----------------------------------------------------------
 
 
@@ -264,7 +298,7 @@ def test_the_process_behind_the_inbox_must_be_ours(machine, client, monkeypatch)
     """The path is checked first, but it may be another socket by the time we connect."""
     path, server = machine.inbox()
 
-    class Swapped(socket.socket):
+    class Swapped(machine.api.socket.socket):
         def getsockopt(self, level, option, *size):
             if (level, option) == (socket.SOL_SOCKET, socket.SO_PEERCRED):
                 pid, uid, gid = machine.api.struct.unpack("3i", super().getsockopt(level, option, *size))
@@ -277,6 +311,30 @@ def test_the_process_behind_the_inbox_must_be_ours(machine, client, monkeypatch)
     conn, _ = server.accept()
     with conn:
         assert conn.recv(100) == b""
+
+
+def test_the_process_behind_the_inbox_must_be_the_session(machine, client):
+    """An entry that names the inbox of another session would send that one the message."""
+    path, server = machine.inbox()
+    owner = machine.session(messagingSocketPath=path)
+    other = machine.session(messagingSocketPath=path)
+    answer = client.post(f"sessions/{other}/message", json={"text": "private"})
+    assert (answer.status_code, "safety" in answer.json()["detail"]) == (409, True)
+    conn, _ = server.accept()
+    with conn:
+        assert conn.recv(100) == b""
+    assert client.post(f"sessions/{owner}/message", json={"text": "x"}).status_code == 200
+
+
+def test_the_kernel_names_the_process_behind_the_inbox(machine, client, monkeypatch):
+    """The same with real sockets: this process listens, so only an entry with its ID gets the message."""
+    monkeypatch.setattr(machine.api, "socket", socket)
+    path, _ = machine.inbox()
+    other = machine.session(messagingSocketPath=path)
+    machine.pid = os.getpid() - 1
+    mine = machine.session(messagingSocketPath=path)
+    codes = [client.post(f"sessions/{s}/message", json={"text": "x"}).status_code for s in (other, mine)]
+    assert codes == [409, 200]
 
 
 def test_an_impossible_socket_path_is_refused(machine, client):

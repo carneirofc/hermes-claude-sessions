@@ -40,6 +40,7 @@ def test_message_refusals(machine, client, monkeypatch):
     assert client.post(url, json={"text": "x"}).status_code == 409
     machine.freeze(on=False)
     monkeypatch.setattr(machine.api, "UID", machine.api.UID + 1)
+    (machine.root / f"proc/{machine.pid}/status").write_text(f"Name:\tx\nUid:\t{machine.api.UID}\t0\t0\t0\n")
     assert "safety" in client.post(url, json={"text": "x"}).json()["detail"]
     monkeypatch.undo()
     server.close()
