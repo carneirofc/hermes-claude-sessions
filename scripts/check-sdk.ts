@@ -9,16 +9,40 @@
  */
 import { readFile } from 'node:fs/promises'
 import { join, posix } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 const SDK = 'apps/desktop/src/sdk/index.ts'
 const RAW = 'https://raw.githubusercontent.com/NousResearch/hermes-agent/main'
 const checkout = process.argv[2]
 
+/** Seconds before each retry. All files share them, so the check stays well inside the job's 5 minutes. */
+const WAITS = [2, 5, 15, 30]
+const LONGEST = 30
+
 async function source(path: string): Promise<string> {
   if (checkout) return readFile(join(checkout, path), 'utf8')
-  const response = await fetch(`${RAW}/${path}`)
-  if (!response.ok) throw new Error(`${response.status} for ${RAW}/${path}`)
-  return response.text()
+  const url = `${RAW}/${path}`
+  for (;;) {
+    let problem: string
+    let after = ''
+    let retry = true
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+      if (response.ok) return await response.text()
+      problem = `${response.status}`
+      after = response.headers.get('retry-after') ?? ''
+      retry = response.status === 429 || response.status >= 500
+    } catch (e) {
+      problem = String((e as Error).cause ?? e)
+    }
+    const wait = retry && WAITS.shift()
+    if (!wait) throw new Error(`${problem} for ${url}`)
+    // Retry-After is a number of seconds or a date.
+    const asked = Number(after) || (Date.parse(after) - Date.now()) / 1000 || 0
+    const seconds = Math.min(Math.max(wait, asked), LONGEST)
+    console.warn(`${problem} for ${url}, trying again in ${Math.round(seconds)} s`)
+    await sleep(seconds * 1000)
+  }
 }
 
 /** "a, type B, c as d" -> the names on the chosen side of "as", without types. */
