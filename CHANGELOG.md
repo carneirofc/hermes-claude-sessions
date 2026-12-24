@@ -14,7 +14,7 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
   disk once answered, so those just say that they need you.
 - A session at a permission prompt says which tool call it is about.
 - The feed marks where the day changes.
-- Eight hand-drawn characters to pick from under "Look" when you edit a character. They show every state like the
+- Twelve hand-drawn characters to pick from under "Look" when you edit a character. They show every state like the
   generated faces do. Nobody gets one unless you choose it.
 
 ### Security
