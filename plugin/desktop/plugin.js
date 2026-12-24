@@ -962,7 +962,8 @@ function personaOf(id, custom = {}, choice = 0) {
   return {
     name: custom.name || generatedName(id, choice),
     archetype: ARCHETYPES.find((a) => a.id === custom.archetype) ?? pick(id, "archetype", ARCHETYPES),
-    faceSeed: custom.face ? `${id}#${custom.face}` : id
+    faceSeed: custom.face ? `${id}#${custom.face}` : id,
+    look: custom.look
   };
 }
 var LINE_MS = 75e3;
@@ -1050,26 +1051,343 @@ var faces_default = ".csf {\n  display: block;\n  flex: none;\n  overflow: visib
 // src/ui/bits.tsx
 import { Codicon, useValue as useValue2 } from "@hermes/plugin-sdk";
 
-// src/faces/traits.ts
+// src/faces/mood.ts
+var MOODS = {
+  working: { eyes: "open", look: [0, 2], brow: [0, 8], mouth: "flat" },
+  reading: { eyes: "open", look: [0, 3], brow: [2, -4], mouth: "flat" },
+  editing: { eyes: "narrow", look: [2, 3], brow: [-1, 14], mouth: "tongue" },
+  running: { eyes: "open", look: [3, 0], brow: [4, 0], mouth: "open" },
+  building: { eyes: "narrow", look: [0, 1], brow: [-1, 18], mouth: "grit" },
+  queued: { eyes: "narrow", look: [-3, -2], brow: [1, -6], mouth: "slant" },
+  waiting: { eyes: "startled", look: [0, -1], brow: [6, -10], mouth: "open" },
+  idle: { eyes: "open", look: [0, 0], brow: [1, -3], mouth: "smile" },
+  asleep: { eyes: "closed", look: [0, 0], brow: [0, -4], mouth: "snore" },
+  paused: { eyes: "narrow", look: [0, 0], brow: [0, 0], mouth: "flat" },
+  error: { eyes: "startled", look: [0, 2], brow: [4, -20], mouth: "wavy" },
+  finished: { eyes: "happy", look: [0, 0], brow: [2, -6], mouth: "smile" }
+};
+var line = (stroke, width) => ({ fill: "none", stroke, strokeWidth: width, strokeLinecap: "round", strokeLinejoin: "round" });
+
+// src/faces/roster.tsx
+import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 var INK = "#26222e";
+var edge = (stroke, strokeWidth = 2.8) => ({ stroke, strokeWidth, strokeLinecap: "round", strokeLinejoin: "round" });
+var both = (draw) => /* @__PURE__ */ jsxs(Fragment, { children: [
+  draw,
+  /* @__PURE__ */ jsx("g", { transform: "matrix(-1 0 0 1 100 0)", children: draw })
+] });
+function Eyes(props) {
+  const { mood, y, gap = 12, iris, skin, size = 1 } = props;
+  const [lx, ly] = mood.look;
+  const eye = () => {
+    if (mood.eyes === "closed") return /* @__PURE__ */ jsx("path", { d: "M-6-1q6 7 12 0", ...line(INK, 3.2) });
+    if (mood.eyes === "happy") return /* @__PURE__ */ jsx("path", { d: "M-6 2q6-8 12 0", ...line(INK, 3.2) });
+    return /* @__PURE__ */ jsxs("g", { className: "csf-blink", children: [
+      /* @__PURE__ */ jsx("g", { transform: `translate(${lx * 0.8} ${ly * 0.8})`, children: /* @__PURE__ */ jsxs("g", { className: "csf-look", children: [
+        /* @__PURE__ */ jsx("ellipse", { rx: "5.6", ry: mood.eyes === "startled" ? 8.6 : 7.4, fill: INK }),
+        /* @__PURE__ */ jsx("ellipse", { cy: "2", rx: "4", ry: "4.4", fill: iris }),
+        /* @__PURE__ */ jsx("circle", { cx: "-1.8", cy: "-2.8", r: "2.1", fill: "#fff" }),
+        /* @__PURE__ */ jsx("circle", { cx: "1.8", cy: "3", r: "1.1", fill: "#fff" })
+      ] }) }),
+      mood.eyes === "narrow" && /* @__PURE__ */ jsxs(Fragment, { children: [
+        /* @__PURE__ */ jsx("path", { d: "M-9-11H9v9H-9Z", fill: skin }),
+        /* @__PURE__ */ jsx("path", { d: "M-7-2H7", ...line(INK, 2.6) })
+      ] })
+    ] });
+  };
+  return /* @__PURE__ */ jsx(Fragment, { children: [-gap, gap].map((x) => /* @__PURE__ */ jsx("g", { transform: `translate(${50 + x} ${y}) scale(${size})`, children: eye() }, x)) });
+}
+function Mouth({ mood, y, color = INK }) {
+  const shape = () => {
+    switch (mood.mouth) {
+      case "open":
+        return /* @__PURE__ */ jsx("ellipse", { cy: "2", rx: "3.4", ry: "4", fill: "#5b2333", stroke: color, strokeWidth: "2.2" });
+      case "snore":
+        return /* @__PURE__ */ jsx("ellipse", { className: "csf-snore", cy: "2", rx: "2.4", ry: "2.8", fill: "#5b2333", stroke: color, strokeWidth: "2" });
+      case "grit":
+        return /* @__PURE__ */ jsxs(Fragment, { children: [
+          /* @__PURE__ */ jsx("rect", { x: "-6", y: "-2", width: "12", height: "6.5", rx: "2.5", fill: "#fff", stroke: color, strokeWidth: "2.2" }),
+          /* @__PURE__ */ jsx("path", { d: "M-2-2v6.500M2-2v6.5", stroke: color, strokeWidth: "1.2" })
+        ] });
+      case "wavy":
+        return /* @__PURE__ */ jsx("path", { d: "M-7 2q1.7-4 3.5 0t3.5 0t3.5 0t3.5 0", ...line(color, 2.6) });
+      case "slant":
+        return /* @__PURE__ */ jsx("path", { d: "M-5 3q5 1 10-3", ...line(color, 2.8) });
+      case "tongue":
+        return /* @__PURE__ */ jsxs(Fragment, { children: [
+          /* @__PURE__ */ jsx("path", { d: "M0 1v3a3 3 0 0 0 6 0V1Z", fill: "#f2738c", stroke: color, strokeWidth: "1.5" }),
+          /* @__PURE__ */ jsx("path", { d: "M-6 1H7", ...line(color, 2.8) })
+        ] });
+      case "smile":
+        return /* @__PURE__ */ jsx("path", { d: "M-5 0q5 5 10 0", ...line(color, 2.8) });
+      default:
+        return /* @__PURE__ */ jsx("path", { d: "M-4.5 2h9", ...line(color, 2.8) });
+    }
+  };
+  return /* @__PURE__ */ jsx("g", { transform: `translate(50 ${y})`, children: shape() });
+}
+function Blush({ y, gap = 20 }) {
+  return /* @__PURE__ */ jsxs("g", { fill: "#ff5d7a", opacity: "0.45", children: [
+    /* @__PURE__ */ jsx("ellipse", { cx: 50 - gap, cy: y, rx: "5", ry: "3" }),
+    /* @__PURE__ */ jsx("ellipse", { cx: 50 + gap, cy: y, rx: "5", ry: "3" })
+  ] });
+}
+function Circles({ at, fill, stroke }) {
+  return at.map(([cx, cy, r]) => /* @__PURE__ */ jsx("circle", { cx, cy, r, fill, stroke, strokeWidth: "2.4" }, `${cx} ${cy}`));
+}
+function spiritBroker(mood) {
+  const [skin, dark, hair, deep] = ["#a8694a", "#5c3524", "#b6472f", "#6e2415"];
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    both(
+      /* @__PURE__ */ jsxs(Fragment, { children: [
+        /* @__PURE__ */ jsx("path", { d: "M26 50Q10 45-1 31Q1 58 26 65Z", fill: skin, ...edge(dark) }),
+        /* @__PURE__ */ jsx("path", { d: "M20 55q-8-4-13-13", ...line(dark, 1.8) })
+      ] })
+    ),
+    /* @__PURE__ */ jsx(
+      Circles,
+      {
+        at: [
+          [24, 42, 11],
+          [76, 42, 11],
+          [31, 27, 12],
+          [69, 27, 12],
+          [50, 21, 14]
+        ],
+        fill: hair,
+        stroke: deep
+      }
+    ),
+    /* @__PURE__ */ jsx("path", { d: "M50 27c19 0 28 12 28 28c0 19-14 33-28 33S22 74 22 55c0-16 9-28 28-28Z", fill: skin, ...edge(dark) }),
+    /* @__PURE__ */ jsx(
+      Circles,
+      {
+        at: [
+          [35, 33, 8],
+          [50, 30, 8.5],
+          [65, 33, 8]
+        ],
+        fill: hair,
+        stroke: deep
+      }
+    ),
+    /* @__PURE__ */ jsx("path", { d: "M27 41q23 7 46 0", ...line("#d8e06a", 3) }),
+    /* @__PURE__ */ jsx(Eyes, { mood, y: 58, gap: 13, iris: "#e9b949", skin }),
+    /* @__PURE__ */ jsx("path", { d: "M50 44q-7-5 0-13q7 8 0 13Z", fill: "#8fc652", ...edge("#41692a", 2) }),
+    /* @__PURE__ */ jsx(Blush, { y: 69 }),
+    /* @__PURE__ */ jsx(Mouth, { mood, y: 74 }),
+    /* @__PURE__ */ jsxs("g", { transform: "translate(-9 3)", children: [
+      /* @__PURE__ */ jsx("path", { d: "M85 16q-11-13-14-1q1 9 14 6q13 3 14-6q-3-12-14 1Z", fill: "#c9f0ff", ...edge("#4a8fb0", 2) }),
+      /* @__PURE__ */ jsx("path", { d: "M85 13v11", ...line("#4a8fb0", 2.6) })
+    ] })
+  ] });
+}
+function tidalElf(mood) {
+  const [skin, dark, hair, deep] = ["#8c5636", "#4a2a1c", "#9fd0cf", "#3d7478"];
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    /* @__PURE__ */ jsx("path", { d: "M50 17C27 17 19 33 21 57l8 8h42l8-8c2-24-6-40-29-40Z", fill: hair, ...edge(deep) }),
+    both(
+      /* @__PURE__ */ jsxs(Fragment, { children: [
+        /* @__PURE__ */ jsx("path", { d: "M27 51Q11 45-1 27Q0 57 27 66Z", fill: skin, ...edge(dark) }),
+        /* @__PURE__ */ jsx("path", { d: "M8 38l-4 11 6 5 5-11Z", fill: "#ff7f6b", ...edge("#963a2d", 2) })
+      ] })
+    ),
+    /* @__PURE__ */ jsx("path", { d: "M50 27c19 0 27 12 27 27c0 19-14 32-27 32S23 73 23 54c0-15 8-27 27-27Z", fill: skin, ...edge(dark) }),
+    /* @__PURE__ */ jsx(Eyes, { mood, y: 58, iris: "#aab4c2", skin }),
+    /* @__PURE__ */ jsx(
+      "path",
+      {
+        d: "M22 62C12 28 32 6 60 7q25 1 31 21q-7-5-13-3q9 6 9 17q-6-5-10-4q3 8 0 19q-4-10-11-15q1 6-2 10q-5-9-13-12q0 6-4 10q-4-6-9-8q-9 6-16 20Z",
+        fill: hair,
+        ...edge(deep)
+      }
+    ),
+    /* @__PURE__ */ jsx("path", { d: "M47 42Q48 27 70 25M64 42Q65 33 78 38M25 46Q26 24 46 14", ...line(deep, 2.2) }),
+    /* @__PURE__ */ jsx("path", { d: "M50 16q14-4 26 4", ...line("#e9fbf8", 2.8) }),
+    /* @__PURE__ */ jsx("circle", { cx: "37", cy: "28", r: "8", fill: "#e0ae45", stroke: "#76500f", strokeWidth: "2.4" }),
+    /* @__PURE__ */ jsx("circle", { cx: "37", cy: "28", r: "4.8", fill: "#fff7e3" }),
+    /* @__PURE__ */ jsx("path", { d: "M37 24l2 4-2 4-2-4Z", fill: "#d9574a", ...edge("#7d2320", 1) }),
+    /* @__PURE__ */ jsx(Blush, { y: 69 }),
+    /* @__PURE__ */ jsx(Mouth, { mood, y: 74 })
+  ] });
+}
+var WAVES = {
+  open: "M31 55h5l3-4 4 8 3-4h8l3-4 4 8 3-4h5",
+  narrow: "M31 55h9l2-2 3 4 2-2h6l2-2 3 4 2-2h9",
+  closed: "M31 55h38",
+  happy: "M32 58q7-9 14 0M54 58q7-9 14 0",
+  startled: "M31 55h3l4-7 6 14 5-14 6 14 5-14 4 7h5"
+};
+function duelist(mood) {
+  const [skin, dark, hair, deep] = ["#e2a07a", "#7b452e", "#2f9e97", "#17605e"];
+  const [lx, ly] = mood.look;
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    /* @__PURE__ */ jsx("path", { d: "M29 57q-15 1-14 13q2 10 13 12q7-4 7-12Z", fill: hair, ...edge(deep) }),
+    /* @__PURE__ */ jsx("path", { d: "M50 20c22 0 31 15 31 33c0 22-15 36-31 36S19 75 19 53c0-18 9-33 31-33Z", fill: skin, ...edge(dark) }),
+    /* @__PURE__ */ jsx("path", { d: "M29 71l7 5v9M71 71l-7 5v9", ...line(dark, 1.8) }),
+    /* @__PURE__ */ jsx("path", { d: "M20 42L9 24l17 9Z", fill: "#eef1f6", ...edge("#5a6478") }),
+    /* @__PURE__ */ jsx("circle", { className: "csf-pulse", cx: "10", cy: "24", r: "3.4", fill: "#ff6b57", stroke: "#8d2b20", strokeWidth: "1.8" }),
+    /* @__PURE__ */ jsx(
+      "path",
+      {
+        d: "M17 59c-5-34 12-46 34-46c23 0 37 14 32 48q-3 6-10 4q3-15-5-27q-18 12-38 5q-1 11-4 20q-6 2-9-4Z",
+        fill: hair,
+        ...edge(deep)
+      }
+    ),
+    /* @__PURE__ */ jsx("path", { d: "M29 64l-12-1", ...line("#ff6b57", 3.4) }),
+    /* @__PURE__ */ jsx("path", { d: "M18 47q32 9 64 0l1 14q-33 9-66 0Z", fill: "#f4b23f", ...edge("#8c5a10") }),
+    /* @__PURE__ */ jsx("g", { transform: `translate(${lx * 1.2} ${ly * 0.7})`, children: /* @__PURE__ */ jsx("path", { className: "csf-look", d: WAVES[mood.eyes], ...line("#fff6d8", 2.6) }) }),
+    /* @__PURE__ */ jsx(Mouth, { mood, y: 75 })
+  ] });
+}
+function clockworkWitch(mood) {
+  const [skin, dark, hair, deep] = ["#d9a184", "#805344", "#d9cdf2", "#786a96"];
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    /* @__PURE__ */ jsx("path", { d: "M23 47q-8 23-2 40l14-3M77 47q8 23 2 40l-14-3", fill: hair, ...edge(deep) }),
+    /* @__PURE__ */ jsx("path", { d: "M50 32c18 0 27 9 27 25c0 19-13 31-27 31S23 76 23 57c0-16 9-25 27-25Z", fill: skin, ...edge(dark) }),
+    /* @__PURE__ */ jsx(Eyes, { mood, y: 62, iris: "#8d6be0", skin }),
+    /* @__PURE__ */ jsx("path", { d: "M23 55V40h54v15q-10-1-14-9q-13 9-26 0q-4 8-14 9Z", fill: hair, ...edge(deep) }),
+    /* @__PURE__ */ jsx("path", { d: "M30 37Q36 8 61-4q-2 10 8 16q-8 1-6 6q6 9 8 19Z", fill: "#45386e", ...edge("#241b42") }),
+    /* @__PURE__ */ jsx("ellipse", { cx: "50", cy: "39", rx: "44", ry: "8", fill: "#5a4a8c", stroke: "#241b42", strokeWidth: "2.4" }),
+    /* @__PURE__ */ jsx("circle", { cx: "50", cy: "27", r: "9.5", fill: "#fff7e3", stroke: "#a8740f", strokeWidth: "2.4" }),
+    /* @__PURE__ */ jsx("path", { d: "M50 21v6l4 3", ...line(INK, 2.2) }),
+    /* @__PURE__ */ jsx(Blush, { y: 72 }),
+    /* @__PURE__ */ jsx(Mouth, { mood, y: 77 })
+  ] });
+}
+function visorEyes(mood) {
+  if (mood.eyes === "happy") return "M31 53q6-8 12 0M57 53q6-8 12 0";
+  if (mood.eyes === "closed") return "M31 51h11M58 51h11";
+  if (mood.eyes === "narrow") return "M32 48l10 4M68 48l-10 4";
+  if (mood.eyes === "startled") return "M37 44v13M63 44v13M31 50.500h12M57 50.500h12";
+  return mood.mouth === "smile" ? "M33 46l9 5-9 5M67 46l-9 5 9 5" : "M37 46v9M63 46v9";
+}
+function mechaPilot(mood) {
+  const dark = "#2e3a45";
+  const [lx, ly] = mood.look;
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    /* @__PURE__ */ jsx("path", { d: "M50 18L62 2l2 20Z", fill: "#f2c14e", ...edge("#8a6413") }),
+    /* @__PURE__ */ jsx("path", { d: "M50 15q32 0 34 33l-4 28-17 12H37L20 76l-4-28q2-33 34-33Z", fill: "#6f8f7e", ...edge(dark) }),
+    /* @__PURE__ */ jsx("path", { d: "M50 15v18M20 74l14-6M80 74l-14-6", ...line(dark, 2.2) }),
+    both(/* @__PURE__ */ jsx("rect", { x: "9", y: "45", width: "12", height: "20", rx: "4", fill: "#e9774a", ...edge(dark, 2.6) })),
+    /* @__PURE__ */ jsx("path", { d: "M24 38q26-9 52 0l-3 24q-23 7-46 0Z", fill: "#1d2a3c", ...edge(dark) }),
+    /* @__PURE__ */ jsx("g", { transform: `translate(${lx} ${ly * 0.8})`, children: /* @__PURE__ */ jsx("g", { className: "csf-look", children: /* @__PURE__ */ jsx("path", { className: "csf-blink", d: visorEyes(mood), ...line("#6fe3ff", 3.4) }) }) }),
+    /* @__PURE__ */ jsx("path", { d: "M30 41l8-2", ...line("#fff", 2.4) }),
+    /* @__PURE__ */ jsx("path", { d: mood.mouth === "open" ? "M39 71h22M39 77h22M43 83h14" : "M39 73h22M42 80h16", ...line(dark, 3) })
+  ] });
+}
+function foxAdmin(mood) {
+  const [fur, white, dark] = ["#8fa3dc", "#f6f3ff", "#3b4a78"];
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    both(
+      /* @__PURE__ */ jsxs(Fragment, { children: [
+        /* @__PURE__ */ jsx("path", { d: "M20 45L15 6l28 17Z", fill: fur, ...edge(dark) }),
+        /* @__PURE__ */ jsx("path", { d: "M23 30l-2-13 11 8Z", fill: "#f7d6df", ...edge(dark, 1.6) })
+      ] })
+    ),
+    /* @__PURE__ */ jsx("path", { d: "M50 21q24 0 34 25q-5 25-34 43q-29-18-34-43q10-25 34-25Z", fill: fur, ...edge(dark) }),
+    /* @__PURE__ */ jsx("path", { d: "M17 49q20-2 33 20q13-22 33-20q-7 23-33 40q-26-17-33-40Z", fill: white, ...edge(dark, 2) }),
+    /* @__PURE__ */ jsx(Eyes, { mood, y: 50, gap: 16, iris: "#5b66c8", skin: fur }),
+    /* @__PURE__ */ jsx("ellipse", { cx: "50", cy: "69", rx: "4.5", ry: "3.2", fill: INK }),
+    /* @__PURE__ */ jsx(Mouth, { mood, y: 75 }),
+    /* @__PURE__ */ jsx("rect", { x: "41", y: "9", width: "18", height: "31", rx: "1.5", fill: "#fff3c9", ...edge("#a8740f", 2.2) }),
+    /* @__PURE__ */ jsx("path", { d: "M46 17l4 4-4 4M51 27h4", ...line("#c0392b", 2.6) }),
+    /* @__PURE__ */ jsx("path", { d: "M12 60h13M13 67l12-2M88 60H75M87 67l-12-2", ...line(dark, 1.8) })
+  ] });
+}
+function skeletonBard(mood) {
+  const [bone, dark, glow] = ["#f3efe4", "#6d6a7c", "#7ce0d0"];
+  const [lx, ly] = mood.look;
+  const shut = mood.eyes === "closed" ? "M-5-1q5 6 10 0" : mood.eyes === "happy" ? "M-5 2q5-7 10 0" : null;
+  const loud = mood.mouth === "open" || mood.mouth === "wavy" || mood.mouth === "snore";
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    /* @__PURE__ */ jsx(
+      "path",
+      {
+        d: "M50 21c22 0 32 13 32 29q0 13-9 19v10q0 9-9 9H36q-9 0-9-9V69q-9-6-9-19c0-16 10-29 32-29Z",
+        fill: bone,
+        ...edge(dark)
+      }
+    ),
+    [36, 64].map((x) => /* @__PURE__ */ jsxs("g", { transform: `translate(${x} 54)`, children: [
+      /* @__PURE__ */ jsx("ellipse", { rx: "9", ry: mood.eyes === "startled" ? 11 : 10, fill: INK }),
+      shut ? /* @__PURE__ */ jsx("path", { d: shut, ...line(glow, 2.8) }) : /* @__PURE__ */ jsx("g", { transform: `translate(${lx * 1.2} ${ly * 1.2})`, children: /* @__PURE__ */ jsx("circle", { className: "csf-look", r: mood.eyes === "startled" ? 2.4 : 3.4, fill: glow }) }),
+      mood.eyes === "narrow" && /* @__PURE__ */ jsx("path", { d: "M-10-12h20v9h-20Z", fill: bone })
+    ] }, x)),
+    /* @__PURE__ */ jsx("path", { d: "M50 63l-3 6h6Z", fill: INK, ...edge(INK, 1.6) }),
+    loud ? /* @__PURE__ */ jsx("ellipse", { cx: "50", cy: "78", rx: mood.mouth === "snore" ? 4 : 9, ry: "4.5", fill: INK }) : /* @__PURE__ */ jsx(
+      "path",
+      {
+        d: mood.mouth === "smile" ? "M35 74q15 7 30 0M42 73v8M50 74v9M58 73v8" : "M35 76h30M42 72v9M50 72v9M58 72v9",
+        ...line(dark, 2.4)
+      }
+    ),
+    /* @__PURE__ */ jsx("path", { d: "M15 36q4-24 36-25q29 0 33 21q-32-8-69 4Z", fill: "#b13f4f", ...edge("#64202c") }),
+    /* @__PURE__ */ jsx("path", { d: "M70 22Q75 2 96-3q3 20-19 29Z", fill: "#59c3b2", ...edge("#1f6d62") }),
+    /* @__PURE__ */ jsx("path", { d: "M74 22Q80 9 91 2", ...line("#1f6d62", 1.8) })
+  ] });
+}
+function hoarderDragon(mood) {
+  const [red, dark] = ["#e6604f", "#8c2f27"];
+  return /* @__PURE__ */ jsxs(Fragment, { children: [
+    both(
+      /* @__PURE__ */ jsxs(Fragment, { children: [
+        /* @__PURE__ */ jsx("path", { d: "M30 28Q18 20 21 5q9 10 21 15Z", fill: "#f7dfa5", ...edge("#927031") }),
+        /* @__PURE__ */ jsx("path", { d: "M21 48L5 38l3 13-7 6 20 7Z", fill: "#f3a15f", ...edge(dark) })
+      ] })
+    ),
+    /* @__PURE__ */ jsx(
+      "path",
+      {
+        d: "M50 17c20 0 31 13 31 31q0 8 1 16q-3 24-32 24T18 64q1-8 1-16c0-18 11-31 31-31Z",
+        fill: red,
+        ...edge(dark)
+      }
+    ),
+    /* @__PURE__ */ jsx("path", { d: "M43 18l7-11 7 11Z", fill: "#f3a15f", ...edge(dark) }),
+    /* @__PURE__ */ jsx(Eyes, { mood, y: 48, gap: 14, iris: "#ffd257", skin: red }),
+    /* @__PURE__ */ jsx("ellipse", { cx: "50", cy: "72", rx: "23", ry: "14", fill: "#f9c58d", stroke: dark, strokeWidth: "2.4" }),
+    /* @__PURE__ */ jsx("circle", { cx: "43", cy: "66", r: "1.8", fill: dark }),
+    /* @__PURE__ */ jsx("circle", { cx: "57", cy: "66", r: "1.8", fill: dark }),
+    /* @__PURE__ */ jsx(Mouth, { mood, y: 75 }),
+    /* @__PURE__ */ jsx("path", { d: "M58 76l2 5 3-5Z", fill: "#fff", ...edge(INK, 1.4) }),
+    /* @__PURE__ */ jsx("circle", { cx: "17", cy: "82", r: "10", fill: "#ffd257", stroke: "#a8740f", strokeWidth: "2.4" }),
+    /* @__PURE__ */ jsx("path", { d: "M14 78l-3 4 3 4M20 78l3 4-3 4", ...line("#a8740f", 2) })
+  ] });
+}
+var ROSTER = [
+  { id: "ilmarie", name: "Ilmarie Fenn", role: "Elf spirit-broker", draw: spiritBroker },
+  { id: "marisol", name: "Marisol Ebb", role: "Tidal elf", draw: tidalElf },
+  { id: "vesna", name: "Vesna Nine", role: "Android duelist", draw: duelist },
+  { id: "cronica", name: "Cronica", role: "Clockwork witch", draw: clockworkWitch },
+  { id: "rook", name: "Rook Halberd", role: "Mecha pilot", draw: mechaPilot },
+  { id: "sudo", name: "Kit Sudo", role: "Fox sysadmin", draw: foxAdmin },
+  { id: "yorick", name: "Null Yorick", role: "Skeleton bard", draw: skeletonBard },
+  { id: "ember", name: "Ember Cache", role: "Hoarder dragon", draw: hoarderDragon }
+];
+var characterOf = (id) => ROSTER.find((c) => c.id === id);
+
+// src/faces/traits.ts
+var INK2 = "#26222e";
 var CHALK = "#f2f4fa";
 var PALETTES = [
-  { name: "coral", head: "#f4846b", deep: "#b94a35", accent: "#2f6d86", ink: INK },
-  { name: "amber", head: "#f2b441", deep: "#a96f12", accent: "#6b4a9e", ink: INK },
-  { name: "moss", head: "#84a95e", deep: "#4c6b32", accent: "#f0d079", ink: INK },
-  { name: "teal", head: "#3fa79b", deep: "#1f6a62", accent: "#f8b26a", ink: INK },
-  { name: "sky", head: "#72b7ea", deep: "#2f6fa3", accent: "#ef6461", ink: INK },
+  { name: "coral", head: "#f4846b", deep: "#b94a35", accent: "#2f6d86", ink: INK2 },
+  { name: "amber", head: "#f2b441", deep: "#a96f12", accent: "#6b4a9e", ink: INK2 },
+  { name: "moss", head: "#84a95e", deep: "#4c6b32", accent: "#f0d079", ink: INK2 },
+  { name: "teal", head: "#3fa79b", deep: "#1f6a62", accent: "#f8b26a", ink: INK2 },
+  { name: "sky", head: "#72b7ea", deep: "#2f6fa3", accent: "#ef6461", ink: INK2 },
   { name: "indigo", head: "#5b66c8", deep: "#343d8c", accent: "#ffc857", ink: CHALK },
   { name: "plum", head: "#91539d", deep: "#5f2f6a", accent: "#8ad1c2", ink: CHALK },
-  { name: "rose", head: "#ee86ae", deep: "#ad4472", accent: "#3d5a80", ink: INK },
-  { name: "sand", head: "#d9b48f", deep: "#93693f", accent: "#3e7c74", ink: INK },
-  { name: "slate", head: "#8b9bb0", deep: "#4f5f75", accent: "#f28f5b", ink: INK },
-  { name: "mint", head: "#98dcb9", deep: "#459470", accent: "#b5495b", ink: INK },
+  { name: "rose", head: "#ee86ae", deep: "#ad4472", accent: "#3d5a80", ink: INK2 },
+  { name: "sand", head: "#d9b48f", deep: "#93693f", accent: "#3e7c74", ink: INK2 },
+  { name: "slate", head: "#8b9bb0", deep: "#4f5f75", accent: "#f28f5b", ink: INK2 },
+  { name: "mint", head: "#98dcb9", deep: "#459470", accent: "#b5495b", ink: INK2 },
   { name: "brick", head: "#a94a34", deep: "#6f2a18", accent: "#f0c987", ink: CHALK },
   { name: "night", head: "#3f475a", deep: "#1f2430", accent: "#88c0d0", ink: CHALK },
-  { name: "cream", head: "#f5e8ca", deep: "#ad9560", accent: "#c8553d", ink: INK },
-  { name: "lilac", head: "#bda9ec", deep: "#7560b0", accent: "#f2c14e", ink: INK },
-  { name: "lime", head: "#c6dc52", deep: "#7f941d", accent: "#4b3f72", ink: INK }
+  { name: "cream", head: "#f5e8ca", deep: "#ad9560", accent: "#c8553d", ink: INK2 },
+  { name: "lilac", head: "#bda9ec", deep: "#7560b0", accent: "#f2c14e", ink: INK2 },
+  { name: "lime", head: "#c6dc52", deep: "#7f941d", accent: "#4b3f72", ink: INK2 }
 ];
 var bumps = (count, inner, outer, cx, cy) => {
   const at = (i, r) => {
@@ -1215,32 +1533,17 @@ function traitsOf(seed) {
 }
 
 // src/faces/face.tsx
-import { Fragment, jsx, jsxs } from "react/jsx-runtime";
-var MOODS = {
-  working: { eyes: "open", look: [0, 2], brow: [0, 8], mouth: "flat" },
-  reading: { eyes: "open", look: [0, 3], brow: [2, -4], mouth: "flat" },
-  editing: { eyes: "narrow", look: [2, 3], brow: [-1, 14], mouth: "tongue" },
-  running: { eyes: "open", look: [3, 0], brow: [4, 0], mouth: "open" },
-  building: { eyes: "narrow", look: [0, 1], brow: [-1, 18], mouth: "grit" },
-  queued: { eyes: "narrow", look: [-3, -2], brow: [1, -6], mouth: "slant" },
-  waiting: { eyes: "startled", look: [0, -1], brow: [6, -10], mouth: "open" },
-  idle: { eyes: "open", look: [0, 0], brow: [1, -3], mouth: "smile" },
-  asleep: { eyes: "closed", look: [0, 0], brow: [0, -4], mouth: "snore" },
-  paused: { eyes: "narrow", look: [0, 0], brow: [0, 0], mouth: "flat" },
-  error: { eyes: "startled", look: [0, 2], brow: [4, -20], mouth: "wavy" },
-  finished: { eyes: "happy", look: [0, 0], brow: [2, -6], mouth: "smile" }
-};
-var line = (stroke, width) => ({ fill: "none", stroke, strokeWidth: width, strokeLinecap: "round", strokeLinejoin: "round" });
+import { Fragment as Fragment2, jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
 function Eye({ t, mood, x, y, scale }) {
   const { ink, deep, head } = t.palette;
   const at = `translate(${x} ${y}) scale(${scale})`;
-  if (mood.eyes === "closed") return /* @__PURE__ */ jsx("path", { d: "M-6.5-1q6.5 7 13 0", transform: at, ...line(ink, 3.2) });
-  if (mood.eyes === "happy") return /* @__PURE__ */ jsx("path", { d: "M-6.5 2q6.5-8 13 0", transform: at, ...line(ink, 3.2) });
+  if (mood.eyes === "closed") return /* @__PURE__ */ jsx2("path", { d: "M-6.5-1q6.5 7 13 0", transform: at, ...line(ink, 3.2) });
+  if (mood.eyes === "happy") return /* @__PURE__ */ jsx2("path", { d: "M-6.5 2q6.5-8 13 0", transform: at, ...line(ink, 3.2) });
   const wide = mood.eyes === "startled";
   const [lx, ly] = mood.look;
-  const pupil = (r, square = false) => /* @__PURE__ */ jsx("g", { transform: `translate(${lx} ${ly})`, children: /* @__PURE__ */ jsxs("g", { className: "csf-look", children: [
-    square ? /* @__PURE__ */ jsx("rect", { x: -r, y: -r, width: r * 2, height: r * 2, rx: "1.4", fill: "#26222e" }) : /* @__PURE__ */ jsx("circle", { r: wide ? r * 0.78 : r, fill: "#26222e" }),
-    /* @__PURE__ */ jsx("circle", { cx: -r * 0.35, cy: -r * 0.4, r: r * 0.32, fill: "#fff" })
+  const pupil = (r, square = false) => /* @__PURE__ */ jsx2("g", { transform: `translate(${lx} ${ly})`, children: /* @__PURE__ */ jsxs2("g", { className: "csf-look", children: [
+    square ? /* @__PURE__ */ jsx2("rect", { x: -r, y: -r, width: r * 2, height: r * 2, rx: "1.4", fill: "#26222e" }) : /* @__PURE__ */ jsx2("circle", { r: wide ? r * 0.78 : r, fill: "#26222e" }),
+    /* @__PURE__ */ jsx2("circle", { cx: -r * 0.35, cy: -r * 0.4, r: r * 0.32, fill: "#fff" })
   ] }) });
   const white = { fill: "#fff", stroke: deep, strokeWidth: 2 };
   let eye;
@@ -1248,59 +1551,59 @@ function Eye({ t, mood, x, y, scale }) {
   switch (t.eyes) {
     case "dot":
       reach = 6;
-      eye = /* @__PURE__ */ jsx("g", { transform: `translate(${lx * 0.7} ${ly * 0.7})`, children: /* @__PURE__ */ jsx("circle", { className: "csf-look", r: wide ? 6 : 5, fill: ink }) });
+      eye = /* @__PURE__ */ jsx2("g", { transform: `translate(${lx * 0.7} ${ly * 0.7})`, children: /* @__PURE__ */ jsx2("circle", { className: "csf-look", r: wide ? 6 : 5, fill: ink }) });
       break;
     case "oval":
       reach = 8.5;
-      eye = /* @__PURE__ */ jsx("g", { transform: `translate(${lx * 0.7} ${ly * 0.7})`, children: /* @__PURE__ */ jsxs("g", { className: "csf-look", children: [
-        /* @__PURE__ */ jsx("ellipse", { rx: "4.8", ry: wide ? 9 : 8, fill: ink }),
-        /* @__PURE__ */ jsx("circle", { cx: "-1.3", cy: "-3.2", r: "1.7", fill: head })
+      eye = /* @__PURE__ */ jsx2("g", { transform: `translate(${lx * 0.7} ${ly * 0.7})`, children: /* @__PURE__ */ jsxs2("g", { className: "csf-look", children: [
+        /* @__PURE__ */ jsx2("ellipse", { rx: "4.8", ry: wide ? 9 : 8, fill: ink }),
+        /* @__PURE__ */ jsx2("circle", { cx: "-1.3", cy: "-3.2", r: "1.7", fill: head })
       ] }) });
       break;
     case "sparkle":
       reach = 9;
-      eye = /* @__PURE__ */ jsx("g", { transform: `translate(${lx * 0.5} ${ly * 0.5})`, children: /* @__PURE__ */ jsxs("g", { className: "csf-look", children: [
-        /* @__PURE__ */ jsx("circle", { r: wide ? 9.5 : 8.5, fill: "#26222e" }),
-        /* @__PURE__ */ jsx("circle", { cx: "-2.8", cy: "-3", r: "2.9", fill: "#fff" }),
-        /* @__PURE__ */ jsx("circle", { cx: "3", cy: "3", r: "1.5", fill: "#fff" })
+      eye = /* @__PURE__ */ jsx2("g", { transform: `translate(${lx * 0.5} ${ly * 0.5})`, children: /* @__PURE__ */ jsxs2("g", { className: "csf-look", children: [
+        /* @__PURE__ */ jsx2("circle", { r: wide ? 9.5 : 8.5, fill: "#26222e" }),
+        /* @__PURE__ */ jsx2("circle", { cx: "-2.8", cy: "-3", r: "2.9", fill: "#fff" }),
+        /* @__PURE__ */ jsx2("circle", { cx: "3", cy: "3", r: "1.5", fill: "#fff" })
       ] }) });
       break;
     case "wide":
       reach = 7.5;
-      eye = /* @__PURE__ */ jsxs(Fragment, { children: [
-        /* @__PURE__ */ jsx("ellipse", { rx: "10.5", ry: wide ? 9 : 7.5, ...white }),
+      eye = /* @__PURE__ */ jsxs2(Fragment2, { children: [
+        /* @__PURE__ */ jsx2("ellipse", { rx: "10.5", ry: wide ? 9 : 7.5, ...white }),
         pupil(4.4)
       ] });
       break;
     case "square":
       reach = 9;
-      eye = /* @__PURE__ */ jsxs(Fragment, { children: [
-        /* @__PURE__ */ jsx("rect", { x: "-9", y: "-9", width: "18", height: "18", rx: "4", ...white }),
+      eye = /* @__PURE__ */ jsxs2(Fragment2, { children: [
+        /* @__PURE__ */ jsx2("rect", { x: "-9", y: "-9", width: "18", height: "18", rx: "4", ...white }),
         pupil(3.8, true)
       ] });
       break;
     default:
-      eye = /* @__PURE__ */ jsxs(Fragment, { children: [
-        /* @__PURE__ */ jsx("circle", { r: wide ? 11 : 10, ...white }),
+      eye = /* @__PURE__ */ jsxs2(Fragment2, { children: [
+        /* @__PURE__ */ jsx2("circle", { r: wide ? 11 : 10, ...white }),
         pupil(t.eyes === "cyclops" ? 5 : 4.6)
       ] });
   }
   const lid = mood.eyes === "narrow" ? 0.75 : t.eyes === "lidded" && !wide ? 0.85 : 0;
   const w = reach + 3;
-  return /* @__PURE__ */ jsx("g", { transform: at, children: /* @__PURE__ */ jsxs("g", { className: "csf-blink", children: [
+  return /* @__PURE__ */ jsx2("g", { transform: at, children: /* @__PURE__ */ jsxs2("g", { className: "csf-blink", children: [
     eye,
-    lid > 0 && /* @__PURE__ */ jsxs(Fragment, { children: [
-      /* @__PURE__ */ jsx("path", { d: `M${-w}${-reach - 3}h${w * 2}v${reach * lid + 2}H${-w}Z`, fill: head }),
-      /* @__PURE__ */ jsx("path", { d: `M${-w + 2} ${-reach * (1 - lid) - 1}h${w * 2 - 4}`, ...line(deep, 2.6) })
+    lid > 0 && /* @__PURE__ */ jsxs2(Fragment2, { children: [
+      /* @__PURE__ */ jsx2("path", { d: `M${-w}${-reach - 3}h${w * 2}v${reach * lid + 2}H${-w}Z`, fill: head }),
+      /* @__PURE__ */ jsx2("path", { d: `M${-w + 2} ${-reach * (1 - lid) - 1}h${w * 2 - 4}`, ...line(deep, 2.6) })
     ] })
   ] }) });
 }
-function Eyes({ t, mood, y }) {
-  if (t.eyes === "cyclops") return /* @__PURE__ */ jsx(Eye, { t, mood, x: 50, y, scale: 1.5 });
+function Eyes2({ t, mood, y }) {
+  if (t.eyes === "cyclops") return /* @__PURE__ */ jsx2(Eye, { t, mood, x: 50, y, scale: 1.5 });
   const [left, right] = t.eyes === "odd" ? t.flip ? [1.15, 0.7] : [0.7, 1.15] : [1, 1];
-  return /* @__PURE__ */ jsxs(Fragment, { children: [
-    /* @__PURE__ */ jsx(Eye, { t, mood, x: 50 - t.gap, y, scale: left }),
-    /* @__PURE__ */ jsx(Eye, { t, mood, x: 50 + t.gap, y, scale: right })
+  return /* @__PURE__ */ jsxs2(Fragment2, { children: [
+    /* @__PURE__ */ jsx2(Eye, { t, mood, x: 50 - t.gap, y, scale: left }),
+    /* @__PURE__ */ jsx2(Eye, { t, mood, x: 50 + t.gap, y, scale: right })
   ] });
 }
 function Brows({ t, mood, y }) {
@@ -1310,7 +1613,7 @@ function Brows({ t, mood, y }) {
   const stroke = line(t.palette.ink, { thin: 2.4, thick: 5, dash: 3.6, uni: 3.8 }[t.brows]);
   if (t.brows === "uni" || t.eyes === "cyclops") {
     const dip = tilt / 5;
-    return /* @__PURE__ */ jsx(
+    return /* @__PURE__ */ jsx2(
       "path",
       {
         d: `M${50 - t.gap - 6} ${top}q${t.gap / 2 + 3} ${-2 + dip} ${t.gap + 6} ${dip}q${t.gap / 2 + 3} ${-dip - 2} ${t.gap + 6} ${-dip}`,
@@ -1320,8 +1623,8 @@ function Brows({ t, mood, y }) {
   }
   const half = t.brows === "dash" ? 3.5 : 6.5;
   const bend = t.brows === "dash" ? 0 : -2.5;
-  return /* @__PURE__ */ jsxs(Fragment, { children: [
-    /* @__PURE__ */ jsx(
+  return /* @__PURE__ */ jsxs2(Fragment2, { children: [
+    /* @__PURE__ */ jsx2(
       "path",
       {
         d: `M${-half} 0q${half} ${bend} ${half * 2} 0`,
@@ -1329,7 +1632,7 @@ function Brows({ t, mood, y }) {
         ...stroke
       }
     ),
-    /* @__PURE__ */ jsx(
+    /* @__PURE__ */ jsx2(
       "path",
       {
         d: `M${-half} 0q${half} ${bend} ${half * 2} 0`,
@@ -1339,33 +1642,33 @@ function Brows({ t, mood, y }) {
     )
   ] });
 }
-function Mouth({ t, mood, y }) {
+function Mouth2({ t, mood, y }) {
   const { ink } = t.palette;
   const w = { plain: 8, tooth: 9, cat: 8, full: 11, small: 5 }[t.mouth];
   const stroke = line(ink, 3);
   const at = `translate(50 ${y})`;
   switch (mood.mouth) {
     case "open":
-      return /* @__PURE__ */ jsx("ellipse", { transform: at, rx: w * 0.55, ry: w * 0.6, fill: "#5b2333", stroke: ink, strokeWidth: "2.4" });
+      return /* @__PURE__ */ jsx2("ellipse", { transform: at, rx: w * 0.55, ry: w * 0.6, fill: "#5b2333", stroke: ink, strokeWidth: "2.4" });
     case "snore":
-      return /* @__PURE__ */ jsx("g", { transform: at, children: /* @__PURE__ */ jsx("ellipse", { className: "csf-snore", rx: w * 0.36, ry: w * 0.42, fill: "#5b2333", stroke: ink, strokeWidth: "2.2" }) });
+      return /* @__PURE__ */ jsx2("g", { transform: at, children: /* @__PURE__ */ jsx2("ellipse", { className: "csf-snore", rx: w * 0.36, ry: w * 0.42, fill: "#5b2333", stroke: ink, strokeWidth: "2.2" }) });
     case "grit":
-      return /* @__PURE__ */ jsxs("g", { transform: at, children: [
-        /* @__PURE__ */ jsx("rect", { x: -w, y: "-4", width: w * 2, height: "8", rx: "3", fill: "#fff", stroke: ink, strokeWidth: "2.4" }),
-        /* @__PURE__ */ jsx("path", { d: `M${-w} 0h${w * 2}M${-w / 3}-4v8M${w / 3}-4v8`, stroke: ink, strokeWidth: "1.3" })
+      return /* @__PURE__ */ jsxs2("g", { transform: at, children: [
+        /* @__PURE__ */ jsx2("rect", { x: -w, y: "-4", width: w * 2, height: "8", rx: "3", fill: "#fff", stroke: ink, strokeWidth: "2.4" }),
+        /* @__PURE__ */ jsx2("path", { d: `M${-w} 0h${w * 2}M${-w / 3}-4v8M${w / 3}-4v8`, stroke: ink, strokeWidth: "1.3" })
       ] });
     case "wavy":
-      return /* @__PURE__ */ jsx("path", { transform: at, d: `M${-w} 1q${w / 4}-5 ${w / 2} 0t${w / 2} 0t${w / 2} 0t${w / 2} 0`, ...stroke });
+      return /* @__PURE__ */ jsx2("path", { transform: at, d: `M${-w} 1q${w / 4}-5 ${w / 2} 0t${w / 2} 0t${w / 2} 0t${w / 2} 0`, ...stroke });
     case "slant":
-      return /* @__PURE__ */ jsx("path", { transform: at, d: `M${-w * 0.8} 2q${w * 0.8} 1 ${w * 1.6}-4`, ...stroke });
+      return /* @__PURE__ */ jsx2("path", { transform: at, d: `M${-w * 0.8} 2q${w * 0.8} 1 ${w * 1.6}-4`, ...stroke });
     default:
   }
   const tongue = mood.mouth === "tongue";
   const smile = mood.mouth === "smile";
   if (t.mouth === "cat") {
-    return /* @__PURE__ */ jsxs("g", { transform: at, children: [
-      tongue && /* @__PURE__ */ jsx("path", { d: "M1 2v3a3.2 3.2 0 0 0 6.4 0V2Z", fill: "#f2738c", stroke: ink, strokeWidth: "1.6" }),
-      /* @__PURE__ */ jsx(
+    return /* @__PURE__ */ jsxs2("g", { transform: at, children: [
+      tongue && /* @__PURE__ */ jsx2("path", { d: "M1 2v3a3.2 3.2 0 0 0 6.4 0V2Z", fill: "#f2738c", stroke: ink, strokeWidth: "1.6" }),
+      /* @__PURE__ */ jsx2(
         "path",
         {
           d: `M${-w}-1q0 ${smile ? 6 : 4} ${w / 2} ${smile ? 5 : 3.5}t${w / 2}-4q0 4 ${w / 2} 4t${w / 2}-5`,
@@ -1375,9 +1678,9 @@ function Mouth({ t, mood, y }) {
     ] });
   }
   const curve = smile ? w * 0.75 : 0.6;
-  return /* @__PURE__ */ jsxs("g", { transform: at, children: [
-    tongue && /* @__PURE__ */ jsx("path", { d: `M${w * 0.1} 1v4a3.6 3.6 0 0 0 7.2 0V1Z`, fill: "#f2738c", stroke: ink, strokeWidth: "1.6" }),
-    t.mouth === "full" && smile ? /* @__PURE__ */ jsx(
+  return /* @__PURE__ */ jsxs2("g", { transform: at, children: [
+    tongue && /* @__PURE__ */ jsx2("path", { d: `M${w * 0.1} 1v4a3.6 3.6 0 0 0 7.2 0V1Z`, fill: "#f2738c", stroke: ink, strokeWidth: "1.6" }),
+    t.mouth === "full" && smile ? /* @__PURE__ */ jsx2(
       "path",
       {
         d: `M${-w}-2q${w} ${w * 1.6} ${w * 2} 0Z`,
@@ -1386,8 +1689,8 @@ function Mouth({ t, mood, y }) {
         strokeWidth: "2.6",
         strokeLinejoin: "round"
       }
-    ) : /* @__PURE__ */ jsx("path", { d: `M${-w} 0q${w} ${curve * 1.5} ${w * 2} 0`, ...stroke }),
-    t.mouth === "tooth" && !tongue && /* @__PURE__ */ jsx(
+    ) : /* @__PURE__ */ jsx2("path", { d: `M${-w} 0q${w} ${curve * 1.5} ${w * 2} 0`, ...stroke }),
+    t.mouth === "tooth" && !tongue && /* @__PURE__ */ jsx2(
       "rect",
       {
         x: t.flip ? -5 : 1,
@@ -1405,40 +1708,40 @@ function Mouth({ t, mood, y }) {
 function Behind({ t }) {
   const { head, deep, accent } = t.palette;
   const { top, brim, half, eyes } = SHAPES[t.shape];
-  const edge = { stroke: deep, strokeWidth: 2.5, strokeLinejoin: "round" };
-  const both = (draw) => /* @__PURE__ */ jsxs(Fragment, { children: [
+  const edge2 = { stroke: deep, strokeWidth: 2.5, strokeLinejoin: "round" };
+  const both2 = (draw) => /* @__PURE__ */ jsxs2(Fragment2, { children: [
     draw,
-    /* @__PURE__ */ jsx("g", { transform: "matrix(-1 0 0 1 100 0)", children: draw })
+    /* @__PURE__ */ jsx2("g", { transform: "matrix(-1 0 0 1 100 0)", children: draw })
   ] });
   const x = 50 - brim;
   switch (t.top) {
     case "cat":
-      return both(
-        /* @__PURE__ */ jsxs(Fragment, { children: [
-          /* @__PURE__ */ jsx("path", { d: `M${x - 6} ${top + 20}L${x - 5} ${top - 11}L${x + 18} ${top + 4}Z`, fill: head, ...edge }),
-          /* @__PURE__ */ jsx("path", { d: `M${x - 1} ${top + 8}L${x - 1} ${top - 3}L${x + 8} ${top + 4}Z`, fill: accent })
+      return both2(
+        /* @__PURE__ */ jsxs2(Fragment2, { children: [
+          /* @__PURE__ */ jsx2("path", { d: `M${x - 6} ${top + 20}L${x - 5} ${top - 11}L${x + 18} ${top + 4}Z`, fill: head, ...edge2 }),
+          /* @__PURE__ */ jsx2("path", { d: `M${x - 1} ${top + 8}L${x - 1} ${top - 3}L${x + 8} ${top + 4}Z`, fill: accent })
         ] })
       );
     case "bear":
-      return both(
-        /* @__PURE__ */ jsxs(Fragment, { children: [
-          /* @__PURE__ */ jsx("circle", { cx: x, cy: top + 5, r: "11", fill: head, ...edge }),
-          /* @__PURE__ */ jsx("circle", { cx: x, cy: top + 5, r: "5.5", fill: accent })
+      return both2(
+        /* @__PURE__ */ jsxs2(Fragment2, { children: [
+          /* @__PURE__ */ jsx2("circle", { cx: x, cy: top + 5, r: "11", fill: head, ...edge2 }),
+          /* @__PURE__ */ jsx2("circle", { cx: x, cy: top + 5, r: "5.5", fill: accent })
         ] })
       );
     case "bunny":
-      return both(
-        /* @__PURE__ */ jsxs("g", { transform: `rotate(-9 ${50 - brim * 0.55} ${top + 8})`, children: [
-          /* @__PURE__ */ jsx("ellipse", { cx: 50 - brim * 0.55, cy: top - 4, rx: "7", ry: "19", fill: head, ...edge }),
-          /* @__PURE__ */ jsx("ellipse", { cx: 50 - brim * 0.55, cy: top - 3, rx: "3", ry: "12", fill: accent })
+      return both2(
+        /* @__PURE__ */ jsxs2("g", { transform: `rotate(-9 ${50 - brim * 0.55} ${top + 8})`, children: [
+          /* @__PURE__ */ jsx2("ellipse", { cx: 50 - brim * 0.55, cy: top - 4, rx: "7", ry: "19", fill: head, ...edge2 }),
+          /* @__PURE__ */ jsx2("ellipse", { cx: 50 - brim * 0.55, cy: top - 3, rx: "3", ry: "12", fill: accent })
         ] })
       );
     case "horns":
-      return both(/* @__PURE__ */ jsx("path", { d: `M${x + 2} ${top + 10}q-13-4-10-20q6 8 18 9Z`, fill: accent, ...edge }));
+      return both2(/* @__PURE__ */ jsx2("path", { d: `M${x + 2} ${top + 10}q-13-4-10-20q6 8 18 9Z`, fill: accent, ...edge2 }));
     case "antenna":
-      return /* @__PURE__ */ jsxs(Fragment, { children: [
-        /* @__PURE__ */ jsx("path", { d: `M50 ${top + 6}q${t.flip ? -8 : 8}-10 ${t.flip ? -4 : 4}-19`, ...line(deep, 3) }),
-        /* @__PURE__ */ jsx(
+      return /* @__PURE__ */ jsxs2(Fragment2, { children: [
+        /* @__PURE__ */ jsx2("path", { d: `M50 ${top + 6}q${t.flip ? -8 : 8}-10 ${t.flip ? -4 : 4}-19`, ...line(deep, 3) }),
+        /* @__PURE__ */ jsx2(
           "circle",
           {
             className: "csf-pulse",
@@ -1446,17 +1749,17 @@ function Behind({ t }) {
             cy: top - 14,
             r: "5",
             fill: accent,
-            ...edge,
+            ...edge2,
             strokeWidth: "2"
           }
         )
       ] });
     case "mohawk":
-      return /* @__PURE__ */ jsx("path", { d: `M34 ${top + 9}l1-14 8 5 5-12 7 10 9-7 1 18Z`, fill: accent, ...edge });
+      return /* @__PURE__ */ jsx2("path", { d: `M34 ${top + 9}l1-14 8 5 5-12 7 10 9-7 1 18Z`, fill: accent, ...edge2 });
     case "curls":
-      return /* @__PURE__ */ jsx("g", { fill: accent, ...edge, children: [-1, -0.55, 0.55, 1, 0].map((n) => /* @__PURE__ */ jsx("circle", { cx: 50 + n * (brim + 6), cy: top + 3 + Math.abs(n) * 11, r: "10.5" }, n)) });
+      return /* @__PURE__ */ jsx2("g", { fill: accent, ...edge2, children: [-1, -0.55, 0.55, 1, 0].map((n) => /* @__PURE__ */ jsx2("circle", { cx: 50 + n * (brim + 6), cy: top + 3 + Math.abs(n) * 11, r: "10.5" }, n)) });
     case "headphones":
-      return /* @__PURE__ */ jsx(
+      return /* @__PURE__ */ jsx2(
         "path",
         {
           d: `M${50 - half} ${eyes}C${50 - half} ${top - 14} ${50 + half} ${top - 14} ${50 + half} ${eyes}`,
@@ -1470,30 +1773,30 @@ function Behind({ t }) {
 function Above({ t }) {
   const { deep, accent } = t.palette;
   const { top, brim, half, eyes } = SHAPES[t.shape];
-  const edge = { stroke: deep, strokeWidth: 2.5, strokeLinejoin: "round" };
+  const edge2 = { stroke: deep, strokeWidth: 2.5, strokeLinejoin: "round" };
   const b = Math.max(brim, 14);
   switch (t.top) {
     case "sprout":
-      return /* @__PURE__ */ jsxs("g", { transform: `translate(50 ${top + 1})`, children: [
-        /* @__PURE__ */ jsx("path", { d: "M0 2v-9", ...line(deep, 3) }),
-        /* @__PURE__ */ jsx("path", { d: "M0-7q-13 1-13-10q12-1 13 10Z", fill: accent, ...edge, strokeWidth: "2" }),
-        /* @__PURE__ */ jsx("path", { d: "M0-7q1-14 14-13q0 12-14 13Z", fill: accent, ...edge, strokeWidth: "2" })
+      return /* @__PURE__ */ jsxs2("g", { transform: `translate(50 ${top + 1})`, children: [
+        /* @__PURE__ */ jsx2("path", { d: "M0 2v-9", ...line(deep, 3) }),
+        /* @__PURE__ */ jsx2("path", { d: "M0-7q-13 1-13-10q12-1 13 10Z", fill: accent, ...edge2, strokeWidth: "2" }),
+        /* @__PURE__ */ jsx2("path", { d: "M0-7q1-14 14-13q0 12-14 13Z", fill: accent, ...edge2, strokeWidth: "2" })
       ] });
     case "beanie":
-      return /* @__PURE__ */ jsxs("g", { transform: `translate(50 ${top + 5})`, children: [
-        /* @__PURE__ */ jsx("circle", { cy: "-20", r: "4.5", fill: "#fff", ...edge, strokeWidth: "2" }),
-        /* @__PURE__ */ jsx("path", { d: `M${-b} 0C${-b}-22 ${b}-22 ${b} 0Z`, fill: accent, ...edge }),
-        /* @__PURE__ */ jsx("rect", { x: -b - 2.5, y: "-4", width: b * 2 + 5, height: "8", rx: "4", fill: "#fff", ...edge, strokeWidth: "2" })
+      return /* @__PURE__ */ jsxs2("g", { transform: `translate(50 ${top + 5})`, children: [
+        /* @__PURE__ */ jsx2("circle", { cy: "-20", r: "4.5", fill: "#fff", ...edge2, strokeWidth: "2" }),
+        /* @__PURE__ */ jsx2("path", { d: `M${-b} 0C${-b}-22 ${b}-22 ${b} 0Z`, fill: accent, ...edge2 }),
+        /* @__PURE__ */ jsx2("rect", { x: -b - 2.5, y: "-4", width: b * 2 + 5, height: "8", rx: "4", fill: "#fff", ...edge2, strokeWidth: "2" })
       ] });
     case "tophat":
-      return /* @__PURE__ */ jsxs("g", { transform: `translate(${t.flip ? 46 : 54} ${top + 3}) rotate(${t.flip ? -8 : 8})`, children: [
-        /* @__PURE__ */ jsx("path", { d: "M-12-1l-2-21h28l-2 21Z", fill: "#2c2a36", ...edge }),
-        /* @__PURE__ */ jsx("path", { d: "M-12.5-8h25l.6 6h-26Z", fill: accent }),
-        /* @__PURE__ */ jsx("rect", { x: "-20", y: "-3", width: "40", height: "5.5", rx: "2.7", fill: "#2c2a36", ...edge, strokeWidth: "2" })
+      return /* @__PURE__ */ jsxs2("g", { transform: `translate(${t.flip ? 46 : 54} ${top + 3}) rotate(${t.flip ? -8 : 8})`, children: [
+        /* @__PURE__ */ jsx2("path", { d: "M-12-1l-2-21h28l-2 21Z", fill: "#2c2a36", ...edge2 }),
+        /* @__PURE__ */ jsx2("path", { d: "M-12.5-8h25l.6 6h-26Z", fill: accent }),
+        /* @__PURE__ */ jsx2("rect", { x: "-20", y: "-3", width: "40", height: "5.5", rx: "2.7", fill: "#2c2a36", ...edge2, strokeWidth: "2" })
       ] });
     case "crown":
-      return /* @__PURE__ */ jsxs("g", { transform: `translate(50 ${top + 4})`, children: [
-        /* @__PURE__ */ jsx(
+      return /* @__PURE__ */ jsxs2("g", { transform: `translate(50 ${top + 4})`, children: [
+        /* @__PURE__ */ jsx2(
           "path",
           {
             d: "M-15 0l-3-17 9 7 9-11 9 11 9-7-3 17Z",
@@ -1503,37 +1806,37 @@ function Above({ t }) {
             strokeLinejoin: "round"
           }
         ),
-        /* @__PURE__ */ jsx("circle", { cy: "-6", r: "2.6", fill: accent })
+        /* @__PURE__ */ jsx2("circle", { cy: "-6", r: "2.6", fill: accent })
       ] });
     case "cap":
-      return /* @__PURE__ */ jsxs("g", { transform: `translate(50 ${top + 5})${t.flip ? " scale(-1 1)" : ""}`, children: [
-        /* @__PURE__ */ jsx("path", { d: `M${-b} 0C${-b}-25 ${b}-25 ${b} 0Z`, fill: accent, ...edge }),
-        /* @__PURE__ */ jsx("path", { d: `M${b - 8}-1q20-3 24 5q-12 2-26 0Z`, fill: accent, ...edge })
+      return /* @__PURE__ */ jsxs2("g", { transform: `translate(50 ${top + 5})${t.flip ? " scale(-1 1)" : ""}`, children: [
+        /* @__PURE__ */ jsx2("path", { d: `M${-b} 0C${-b}-25 ${b}-25 ${b} 0Z`, fill: accent, ...edge2 }),
+        /* @__PURE__ */ jsx2("path", { d: `M${b - 8}-1q20-3 24 5q-12 2-26 0Z`, fill: accent, ...edge2 })
       ] });
     case "bow":
-      return /* @__PURE__ */ jsxs(
+      return /* @__PURE__ */ jsxs2(
         "g",
         {
           transform: `translate(${t.flip ? 50 - brim * 0.7 : 50 + brim * 0.7} ${top + 4}) rotate(${t.flip ? -20 : 20})`,
           children: [
-            /* @__PURE__ */ jsx("path", { d: "M0 0l-13-8v16ZM0 0l13-8v16Z", fill: accent, ...edge }),
-            /* @__PURE__ */ jsx("circle", { r: "3.8", fill: accent, ...edge, strokeWidth: "2" })
+            /* @__PURE__ */ jsx2("path", { d: "M0 0l-13-8v16ZM0 0l13-8v16Z", fill: accent, ...edge2 }),
+            /* @__PURE__ */ jsx2("circle", { r: "3.8", fill: accent, ...edge2, strokeWidth: "2" })
           ]
         }
       );
     case "fringe":
-      return /* @__PURE__ */ jsx(
+      return /* @__PURE__ */ jsx2(
         "path",
         {
           d: `M${50 - b - 4} ${top + 13}Q${50 - b} ${top - 7} 50 ${top - 5}Q${50 + b} ${top - 7} ${50 + b + 4} ${top + 13}Q${50 + b * 0.5} ${top + 3} ${50 + b * 0.35} ${top + 9}Q50 ${top + 1} ${50 - b * 0.3} ${top + 10}Q${50 - b * 0.7} ${top + 3} ${50 - b - 4} ${top + 13}Z`,
           fill: accent,
-          ...edge
+          ...edge2
         }
       );
     case "headphones":
-      return /* @__PURE__ */ jsxs("g", { fill: accent, ...edge, children: [
-        /* @__PURE__ */ jsx("rect", { x: 50 - half - 6, y: eyes - 9, width: "10", height: "20", rx: "5" }),
-        /* @__PURE__ */ jsx("rect", { x: 50 + half - 4, y: eyes - 9, width: "10", height: "20", rx: "5" })
+      return /* @__PURE__ */ jsxs2("g", { fill: accent, ...edge2, children: [
+        /* @__PURE__ */ jsx2("rect", { x: 50 - half - 6, y: eyes - 9, width: "10", height: "20", rx: "5" }),
+        /* @__PURE__ */ jsx2("rect", { x: 50 + half - 4, y: eyes - 9, width: "10", height: "20", rx: "5" })
       ] });
     default:
       return null;
@@ -1547,19 +1850,19 @@ function Extra({ t, y, mouth }) {
   switch (t.extra) {
     case "round":
     case "specs": {
-      if (one) return /* @__PURE__ */ jsx("circle", { cx: "50", cy: y, r: "19", ...frame });
-      const lens = (cx) => t.extra === "round" ? /* @__PURE__ */ jsx("circle", { cx, cy: y, r: "11.8", ...frame }, cx) : /* @__PURE__ */ jsx("rect", { x: cx - 11.5, y: y - 9.5, width: "23", height: "19", rx: "3.5", ...frame }, cx);
-      return /* @__PURE__ */ jsxs(Fragment, { children: [
+      if (one) return /* @__PURE__ */ jsx2("circle", { cx: "50", cy: y, r: "19", ...frame });
+      const lens = (cx) => t.extra === "round" ? /* @__PURE__ */ jsx2("circle", { cx, cy: y, r: "11.8", ...frame }, cx) : /* @__PURE__ */ jsx2("rect", { x: cx - 11.5, y: y - 9.5, width: "23", height: "19", rx: "3.5", ...frame }, cx);
+      return /* @__PURE__ */ jsxs2(Fragment2, { children: [
         x.map(lens),
-        /* @__PURE__ */ jsx("path", { d: `M${x[0] + 11.6} ${y - 1}q${t.gap - 11.6}-4 ${2 * (t.gap - 11.6)} 0`, ...frame })
+        /* @__PURE__ */ jsx2("path", { d: `M${x[0] + 11.6} ${y - 1}q${t.gap - 11.6}-4 ${2 * (t.gap - 11.6)} 0`, ...frame })
       ] });
     }
     case "monocle": {
       const cx = one ? 50 : x[t.flip ? 0 : 1];
       const r = one ? 19 : 12.5;
-      return /* @__PURE__ */ jsxs(Fragment, { children: [
-        /* @__PURE__ */ jsx("circle", { cx, cy: y, r, ...line("#d9a520", 2.8) }),
-        /* @__PURE__ */ jsx(
+      return /* @__PURE__ */ jsxs2(Fragment2, { children: [
+        /* @__PURE__ */ jsx2("circle", { cx, cy: y, r, ...line("#d9a520", 2.8) }),
+        /* @__PURE__ */ jsx2(
           "path",
           {
             d: `M${cx + (t.flip ? -r : r)} ${y + 2}q${t.flip ? -3 : 3} 14 ${t.flip ? 2 : -2} 24`,
@@ -1569,7 +1872,7 @@ function Extra({ t, y, mouth }) {
       ] });
     }
     case "moustache":
-      return /* @__PURE__ */ jsx(
+      return /* @__PURE__ */ jsx2(
         "path",
         {
           d: `M50 ${mouth - 6}q-6-5-12 0q-3 3-7 1q3 8 11 6q6-1 8-5q2 4 8 5q8 2 11-6q-4 2-7-1q-6-5-12 0Z`,
@@ -1577,25 +1880,25 @@ function Extra({ t, y, mouth }) {
         }
       );
     case "freckles":
-      return /* @__PURE__ */ jsx("g", { fill: deep, opacity: "0.75", children: [-1, 1].flatMap(
+      return /* @__PURE__ */ jsx2("g", { fill: deep, opacity: "0.75", children: [-1, 1].flatMap(
         (side) => [
           [22, 11],
           [17, 14],
           [24, 16]
-        ].map(([dx = 0, dy = 0]) => /* @__PURE__ */ jsx("circle", { cx: 50 + side * dx, cy: y + dy, r: "1.7" }, `${side}${dx}`))
+        ].map(([dx = 0, dy = 0]) => /* @__PURE__ */ jsx2("circle", { cx: 50 + side * dx, cy: y + dy, r: "1.7" }, `${side}${dx}`))
       ) });
     case "blush":
-      return /* @__PURE__ */ jsxs("g", { fill: "#ff5d7a", opacity: "0.45", children: [
-        /* @__PURE__ */ jsx("ellipse", { cx: 50 - t.gap - 8, cy: y + 13, rx: "6", ry: "3.8" }),
-        /* @__PURE__ */ jsx("ellipse", { cx: 50 + t.gap + 8, cy: y + 13, rx: "6", ry: "3.8" })
+      return /* @__PURE__ */ jsxs2("g", { fill: "#ff5d7a", opacity: "0.45", children: [
+        /* @__PURE__ */ jsx2("ellipse", { cx: 50 - t.gap - 8, cy: y + 13, rx: "6", ry: "3.8" }),
+        /* @__PURE__ */ jsx2("ellipse", { cx: 50 + t.gap + 8, cy: y + 13, rx: "6", ry: "3.8" })
       ] });
     case "plaster":
-      return /* @__PURE__ */ jsxs("g", { transform: `translate(${t.flip ? 30 : 70} ${y + 16}) rotate(${t.flip ? 32 : -32})`, children: [
-        /* @__PURE__ */ jsx("rect", { x: "-8", y: "-3.6", width: "16", height: "7.2", rx: "3.6", fill: "#f7dcc0", stroke: "#a37a52", strokeWidth: "1.4" }),
-        /* @__PURE__ */ jsx("rect", { x: "-2.6", y: "-2.4", width: "5.2", height: "4.8", fill: "#dcae83" })
+      return /* @__PURE__ */ jsxs2("g", { transform: `translate(${t.flip ? 30 : 70} ${y + 16}) rotate(${t.flip ? 32 : -32})`, children: [
+        /* @__PURE__ */ jsx2("rect", { x: "-8", y: "-3.6", width: "16", height: "7.2", rx: "3.6", fill: "#f7dcc0", stroke: "#a37a52", strokeWidth: "1.4" }),
+        /* @__PURE__ */ jsx2("rect", { x: "-2.6", y: "-2.4", width: "5.2", height: "4.8", fill: "#dcae83" })
       ] });
     case "beard":
-      return /* @__PURE__ */ jsx(
+      return /* @__PURE__ */ jsx2(
         "path",
         {
           d: `M${50 - 19} ${mouth - 7}q3 3 8 2q11-4 22 0q5 1 8-2q2 21-19 23q-21-2-19-23Z`,
@@ -1610,52 +1913,71 @@ function Extra({ t, y, mouth }) {
   }
 }
 function Token({ state }) {
-  const disc = (fill, draw, className) => /* @__PURE__ */ jsx("g", { transform: "translate(82 81)", children: /* @__PURE__ */ jsxs("g", { className, children: [
-    /* @__PURE__ */ jsx("circle", { r: "16", fill, stroke: "#fff", strokeWidth: "2.6" }),
+  const disc = (fill, draw, className) => /* @__PURE__ */ jsx2("g", { transform: "translate(82 81)", children: /* @__PURE__ */ jsxs2("g", { className, children: [
+    /* @__PURE__ */ jsx2("circle", { r: "16", fill, stroke: "#fff", strokeWidth: "2.6" }),
     draw
   ] }) });
   const white = line("#fff", 3.4);
   switch (state) {
     case "reading":
-      return disc("#3f7fc4", /* @__PURE__ */ jsx("path", { d: "M0-5q-4-3-9-2v11q5-1 9 2q4-3 9-2V-7q-5-1-9 2Zm0 0v11", ...line("#fff", 2.6) }));
+      return disc("#3f7fc4", /* @__PURE__ */ jsx2("path", { d: "M0-5q-4-3-9-2v11q5-1 9 2q4-3 9-2V-7q-5-1-9 2Zm0 0v11", ...line("#fff", 2.6) }));
     case "editing":
       return disc(
         "#8a5cc2",
-        /* @__PURE__ */ jsx("path", { d: "M-7 7l1.5-5L4-8 8-4-2 6Z", fill: "#fff", stroke: "#fff", strokeWidth: "1.5", strokeLinejoin: "round" }),
+        /* @__PURE__ */ jsx2("path", { d: "M-7 7l1.5-5L4-8 8-4-2 6Z", fill: "#fff", stroke: "#fff", strokeWidth: "1.5", strokeLinejoin: "round" }),
         "csf-scribble"
       );
     case "running":
-      return disc("#2f3542", /* @__PURE__ */ jsx("path", { d: "M-7-5l5 5-5 5M1 6h7", ...line("#7ee2a0", 3.2) }));
+      return disc("#2f3542", /* @__PURE__ */ jsx2("path", { d: "M-7-5l5 5-5 5M1 6h7", ...line("#7ee2a0", 3.2) }));
     case "building":
-      return disc("#d97b29", /* @__PURE__ */ jsx("path", { d: "M-8-7H5q4 0 4 4H1v11h-5V-3h-4Z", fill: "#fff" }), "csf-hammer");
+      return disc("#d97b29", /* @__PURE__ */ jsx2("path", { d: "M-8-7H5q4 0 4 4H1v11h-5V-3h-4Z", fill: "#fff" }), "csf-hammer");
     case "queued":
       return disc(
         "#7b8494",
-        /* @__PURE__ */ jsx("path", { d: "M-5-8H5M-5 8H5M-4-8q0 5 4 8q4-3 4-8M-4 8q0-5 4-8q4 3 4 8", ...line("#fff", 2.6) })
+        /* @__PURE__ */ jsx2("path", { d: "M-5-8H5M-5 8H5M-4-8q0 5 4 8q4-3 4-8M-4 8q0-5 4-8q4 3 4 8", ...line("#fff", 2.6) })
       );
     case "waiting":
       return disc(
         "#e2a51b",
-        /* @__PURE__ */ jsx("path", { d: "M-4.5-4.500q0-4.5 4.5-4.500t4.5 4q0 3-4.5 5v2M0 7.500v.1", ...white }),
+        /* @__PURE__ */ jsx2("path", { d: "M-4.5-4.500q0-4.5 4.5-4.500t4.5 4q0 3-4.5 5v2M0 7.500v.1", ...white }),
         "csf-pulse"
       );
     case "error":
-      return disc("#d63b4f", /* @__PURE__ */ jsx("path", { d: "M0-8v9M0 7.500v.1", ...line("#fff", 4) }));
+      return disc("#d63b4f", /* @__PURE__ */ jsx2("path", { d: "M0-8v9M0 7.500v.1", ...line("#fff", 4) }));
     case "paused":
-      return disc("#4a9fd8", /* @__PURE__ */ jsx("path", { d: "M0-9v18M-7.8-4.500l15.6 9M7.8-4.500l-15.6 9", ...line("#fff", 2.8) }));
+      return disc("#4a9fd8", /* @__PURE__ */ jsx2("path", { d: "M0-9v18M-7.8-4.500l15.6 9M7.8-4.500l-15.6 9", ...line("#fff", 2.8) }));
     case "asleep":
-      return /* @__PURE__ */ jsxs("g", { ...line("currentColor", 3.4), className: "csf-zzz", children: [
-        /* @__PURE__ */ jsx("path", { d: "M76 22h9l-9 11h9" }),
-        /* @__PURE__ */ jsx("path", { d: "M89 7h7l-7 8.500h7", strokeWidth: "2.8" })
+      return /* @__PURE__ */ jsxs2("g", { ...line("currentColor", 3.4), className: "csf-zzz", children: [
+        /* @__PURE__ */ jsx2("path", { d: "M76 22h9l-9 11h9" }),
+        /* @__PURE__ */ jsx2("path", { d: "M89 7h7l-7 8.500h7", strokeWidth: "2.8" })
       ] });
     case "finished":
-      return disc("#6f7785", /* @__PURE__ */ jsx("path", { d: "M-7 0l5 5.500L7-5.5", ...white }));
+      return disc("#6f7785", /* @__PURE__ */ jsx2("path", { d: "M-7 0l5 5.500L7-5.5", ...white }));
     default:
       return null;
   }
 }
+function Sweat({ x, y }) {
+  return /* @__PURE__ */ jsx2("path", { d: `M${x} ${y}q-6 8 0 11q6-3 0-11Z`, fill: "#8fd3ff", stroke: "#3b86b8", strokeWidth: "1.5" });
+}
+function Frost() {
+  return /* @__PURE__ */ jsxs2(Fragment2, { children: [
+    /* @__PURE__ */ jsx2("circle", { cx: "50", cy: "54", r: "37", fill: "#bfe6ff", opacity: "0.32" }),
+    /* @__PURE__ */ jsx2(
+      "path",
+      {
+        d: "M22 22h56l-5 14-6-9-7 15-8-14-6 11-7-12-7 14-5-10Z",
+        fill: "#eaf8ff",
+        stroke: "#8fcbee",
+        strokeWidth: "1.5",
+        strokeLinejoin: "round"
+      }
+    )
+  ] });
+}
 var LOUD = ["waiting", "error", "paused", "asleep"];
-function Face({ seed, state, size, label }) {
+function Face({ seed, look, state, size, label }) {
+  const character = characterOf(look);
   const t = traitsOf(seed);
   const { head, deep } = t.palette;
   const shape = SHAPES[t.shape];
@@ -1663,12 +1985,12 @@ function Face({ seed, state, size, label }) {
   const cyclops = t.eyes === "cyclops";
   const y = shape.eyes;
   const mouth = y + shape.drop + (cyclops ? 5 : 1);
-  const extra = /* @__PURE__ */ jsx(Extra, { t, y, mouth });
+  const extra = /* @__PURE__ */ jsx2(Extra, { t, y, mouth });
   const underEyes = ["beard", "plaster", "freckles"].includes(t.extra);
   const still = state === "paused" || state === "finished";
   return (
     // biome-ignore lint/a11y/noSvgWithoutTitle: it has an aria-label when it stands alone, and is hidden otherwise
-    /* @__PURE__ */ jsxs(
+    /* @__PURE__ */ jsxs2(
       "svg",
       {
         viewBox: "-3 -8 108 108",
@@ -1678,18 +2000,22 @@ function Face({ seed, state, size, label }) {
         style: { "--beat": `-${t.beat}s` },
         ...label ? { role: "img", "aria-label": label } : { "aria-hidden": true },
         children: [
-          /* @__PURE__ */ jsxs("g", { className: "csf-body", children: [
-            /* @__PURE__ */ jsx(Behind, { t }),
-            /* @__PURE__ */ jsx("path", { d: shape.path, fill: head, stroke: deep, strokeWidth: "2.8", strokeLinejoin: "round" }),
+          /* @__PURE__ */ jsx2("g", { className: "csf-body", children: character ? /* @__PURE__ */ jsxs2(Fragment2, { children: [
+            character.draw(mood),
+            state === "paused" && /* @__PURE__ */ jsx2(Frost, {}),
+            state === "error" && /* @__PURE__ */ jsx2(Sweat, { x: 20, y: 40 })
+          ] }) : /* @__PURE__ */ jsxs2(Fragment2, { children: [
+            /* @__PURE__ */ jsx2(Behind, { t }),
+            /* @__PURE__ */ jsx2("path", { d: shape.path, fill: head, stroke: deep, strokeWidth: "2.8", strokeLinejoin: "round" }),
             underEyes && extra,
-            /* @__PURE__ */ jsx(Eyes, { t, mood, y }),
-            /* @__PURE__ */ jsx(Mouth, { t, mood, y: mouth }),
+            /* @__PURE__ */ jsx2(Eyes2, { t, mood, y }),
+            /* @__PURE__ */ jsx2(Mouth2, { t, mood, y: mouth }),
             !underEyes && extra,
-            /* @__PURE__ */ jsx(Above, { t }),
-            /* @__PURE__ */ jsx(Brows, { t, mood, y }),
-            state === "paused" && /* @__PURE__ */ jsxs(Fragment, { children: [
-              /* @__PURE__ */ jsx("path", { d: shape.path, fill: "#bfe6ff", opacity: "0.55" }),
-              /* @__PURE__ */ jsx(
+            /* @__PURE__ */ jsx2(Above, { t }),
+            /* @__PURE__ */ jsx2(Brows, { t, mood, y }),
+            state === "paused" && /* @__PURE__ */ jsxs2(Fragment2, { children: [
+              /* @__PURE__ */ jsx2("path", { d: shape.path, fill: "#bfe6ff", opacity: "0.55" }),
+              /* @__PURE__ */ jsx2(
                 "path",
                 {
                   d: `M${50 - shape.brim} ${shape.top + 4}h${shape.brim * 2}l-4 13-5-8-5 14-6-13-5 9-5-10-4 7Z`,
@@ -1700,17 +2026,9 @@ function Face({ seed, state, size, label }) {
                 }
               )
             ] }),
-            state === "error" && /* @__PURE__ */ jsx(
-              "path",
-              {
-                d: `M${50 - shape.half + 5} ${y - 12}q-6 8 0 11q6-3 0-11Z`,
-                fill: "#8fd3ff",
-                stroke: "#3b86b8",
-                strokeWidth: "1.5"
-              }
-            )
-          ] }),
-          (size >= 40 || LOUD.includes(state)) && /* @__PURE__ */ jsx(Token, { state })
+            state === "error" && /* @__PURE__ */ jsx2(Sweat, { x: 50 - shape.half + 5, y: y - 12 })
+          ] }) }),
+          (size >= 40 || LOUD.includes(state)) && /* @__PURE__ */ jsx2(Token, { state })
         ]
       }
     )
@@ -1921,15 +2239,15 @@ function useCharacter(id) {
 }
 
 // src/ui/bits.tsx
-import { jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
+import { jsx as jsx3, jsxs as jsxs3 } from "react/jsx-runtime";
 var SHORT = { queued: "Queued", running: "Running", waiting: "Needs you" };
 function StateTag({ session, short }) {
   const now = useNow();
   const label = short && SHORT[session.state] || STATE_LABELS[session.state];
   const since = age(session.state === "idle" || session.state === "asleep" ? session.lastActivity : session.since, now);
-  return /* @__PURE__ */ jsxs2("span", { className: `cs-state cs-state-${session.state}`, children: [
-    /* @__PURE__ */ jsx2("span", { className: "cs-state-label", children: label }),
-    since && /* @__PURE__ */ jsx2("span", { className: "cs-age", children: since })
+  return /* @__PURE__ */ jsxs3("span", { className: `cs-state cs-state-${session.state}`, children: [
+    /* @__PURE__ */ jsx3("span", { className: "cs-state-label", children: label }),
+    since && /* @__PURE__ */ jsx3("span", { className: "cs-age", children: since })
   ] });
 }
 function Quip({ session, persona }) {
@@ -1938,14 +2256,14 @@ function Quip({ session, persona }) {
   if (!quips) return null;
   const line2 = quip(session.id, persona, session.state, quipFacts(session, now), now);
   if (!line2) return null;
-  return /* @__PURE__ */ jsx2("span", { className: "cs-quip", title: "Flavour text from this plugin. The session did not say it, and it is never sent.", children: line2 });
+  return /* @__PURE__ */ jsx3("span", { className: "cs-quip", title: "Flavour text from this plugin. The session did not say it, and it is never sent.", children: line2 });
 }
 function MiniFace({ session, size = 28 }) {
   const { persona } = useCharacter(session.id);
-  return /* @__PURE__ */ jsx2(Face, { seed: persona.faceSeed, state: session.state, size });
+  return /* @__PURE__ */ jsx3(Face, { seed: persona.faceSeed, look: persona.look, state: session.state, size });
 }
 function IconButton(props) {
-  return /* @__PURE__ */ jsx2(
+  return /* @__PURE__ */ jsx3(
     "button",
     {
       type: "button",
@@ -1955,12 +2273,12 @@ function IconButton(props) {
       "aria-pressed": props.pressed,
       disabled: props.disabled,
       onClick: props.onClick,
-      children: /* @__PURE__ */ jsx2(Codicon, { name: props.icon, size: 15 })
+      children: /* @__PURE__ */ jsx3(Codicon, { name: props.icon, size: 15 })
     }
   );
 }
 function Chips(props) {
-  return /* @__PURE__ */ jsx2("fieldset", { className: "cs-chips", "aria-label": props.label, children: props.options.map((o) => /* @__PURE__ */ jsxs2(
+  return /* @__PURE__ */ jsx3("fieldset", { className: "cs-chips", "aria-label": props.label, children: props.options.map((o) => /* @__PURE__ */ jsxs3(
     "button",
     {
       type: "button",
@@ -1969,7 +2287,7 @@ function Chips(props) {
       onClick: () => props.onChange(o.id),
       children: [
         o.label,
-        o.count !== void 0 && /* @__PURE__ */ jsx2("span", { className: "cs-count", children: o.count })
+        o.count !== void 0 && /* @__PURE__ */ jsx3("span", { className: "cs-count", children: o.count })
       ]
     },
     o.id
@@ -1978,7 +2296,7 @@ function Chips(props) {
 function QuickReplies({ onPick, disabled }) {
   const { quickReplies } = useValue2($settings);
   if (!quickReplies.length) return null;
-  return /* @__PURE__ */ jsx2("div", { className: "cs-quick", children: quickReplies.map((text) => /* @__PURE__ */ jsx2(
+  return /* @__PURE__ */ jsx3("div", { className: "cs-quick", children: quickReplies.map((text) => /* @__PURE__ */ jsx3(
     "button",
     {
       type: "button",
@@ -2004,7 +2322,7 @@ import { useState as useState3 } from "react";
 
 // src/ui/feed.tsx
 import { Button, useQuery } from "@hermes/plugin-sdk";
-import { Fragment as Fragment3, useEffect as useEffect2, useLayoutEffect as useLayoutEffect2, useRef, useState as useState2 } from "react";
+import { Fragment as Fragment4, useEffect as useEffect2, useLayoutEffect as useLayoutEffect2, useRef, useState as useState2 } from "react";
 
 // src/feed.ts
 var EMPTY = { events: [], older: null };
@@ -2048,12 +2366,12 @@ function matches(filter, { kind }) {
 }
 
 // src/ui/markdown.tsx
-import { createElement, Fragment as Fragment2, memo } from "react";
-import { jsx as jsx3, jsxs as jsxs3 } from "react/jsx-runtime";
+import { createElement, Fragment as Fragment3, memo } from "react";
+import { jsx as jsx4, jsxs as jsxs4 } from "react/jsx-runtime";
 var MAX_DEPTH = 6;
 var keyed = (nodes) => (
   // biome-ignore lint/suspicious/noArrayIndexKey: see above
-  nodes.map((node, i) => typeof node === "string" ? node : /* @__PURE__ */ jsx3(Fragment2, { children: node }, i))
+  nodes.map((node, i) => typeof node === "string" ? node : /* @__PURE__ */ jsx4(Fragment3, { children: node }, i))
 );
 var PLAIN = /[^\\`*_![h]+/y;
 var URL_TEXT = /https?:\/\/[^\s<>*`|\])]+/y;
@@ -2125,7 +2443,7 @@ function inline(text, depth = 0) {
       if (end < 0) plain += taken;
       else {
         const code = text.slice(at + run, end);
-        add(/* @__PURE__ */ jsx3("code", { children: /^ .*[^ ].* $/s.test(code) ? code.slice(1, -1) : code }));
+        add(/* @__PURE__ */ jsx4("code", { children: /^ .*[^ ].* $/s.test(code) ? code.slice(1, -1) : code }));
       }
     } else if (char === "*" || char === "_") {
       const run = runLength(text, at);
@@ -2139,11 +2457,11 @@ function inline(text, depth = 0) {
       } else {
         taken = text.slice(at, end + run);
         const children = keyed(inline(inside, depth + 1));
-        if (run === 1) add(/* @__PURE__ */ jsx3("em", { children }));
-        else if (run === 2) add(/* @__PURE__ */ jsx3("strong", { children }));
+        if (run === 1) add(/* @__PURE__ */ jsx4("em", { children }));
+        else if (run === 2) add(/* @__PURE__ */ jsx4("strong", { children }));
         else
           add(
-            /* @__PURE__ */ jsx3("strong", { children: /* @__PURE__ */ jsx3("em", { children }) })
+            /* @__PURE__ */ jsx4("strong", { children: /* @__PURE__ */ jsx4("em", { children }) })
           );
       }
     } else if (char === "[" || char === "!" && text[at + 1] === "[") {
@@ -2225,9 +2543,9 @@ function Table({ rows }) {
   const width = Math.max(...rows.map((row) => row.length));
   const [head, ...body] = rows.map((row) => Array.from({ length: width }, (_, n) => inline(row[n] ?? "")));
   const cells = (row, Cell) => keyed(row.map((cell) => createElement(Cell, null, keyed(cell))));
-  return /* @__PURE__ */ jsx3("div", { className: "cs-table", children: /* @__PURE__ */ jsxs3("table", { children: [
-    /* @__PURE__ */ jsx3("thead", { children: /* @__PURE__ */ jsx3("tr", { children: cells(head ?? [], "th") }) }),
-    /* @__PURE__ */ jsx3("tbody", { children: keyed(body.map((row) => createElement("tr", null, cells(row, "td")))) })
+  return /* @__PURE__ */ jsx4("div", { className: "cs-table", children: /* @__PURE__ */ jsxs4("table", { children: [
+    /* @__PURE__ */ jsx4("thead", { children: /* @__PURE__ */ jsx4("tr", { children: cells(head ?? [], "th") }) }),
+    /* @__PURE__ */ jsx4("tbody", { children: keyed(body.map((row) => createElement("tr", null, cells(row, "td")))) })
   ] }) });
 }
 function list(lines, at, first, depth) {
@@ -2248,7 +2566,7 @@ function list(lines, at, first, depth) {
       next++;
     }
     const content = keyed(blocks(body, depth + 1, true));
-    items.push(item.number === null ? /* @__PURE__ */ jsx3("li", { children: content }) : /* @__PURE__ */ jsx3("li", { value: item.number, children: content }));
+    items.push(item.number === null ? /* @__PURE__ */ jsx4("li", { children: content }) : /* @__PURE__ */ jsx4("li", { value: item.number, children: content }));
     let filled = next;
     while (filled < lines.length && isBlank(lines[filled])) filled++;
     const following = itemOf(lines[filled]);
@@ -2257,12 +2575,12 @@ function list(lines, at, first, depth) {
     if (sameList) next = filled;
   }
   const children = keyed(items);
-  return { node: first.number === null ? /* @__PURE__ */ jsx3("ul", { children }) : /* @__PURE__ */ jsx3("ol", { children }), next };
+  return { node: first.number === null ? /* @__PURE__ */ jsx4("ul", { children }) : /* @__PURE__ */ jsx4("ol", { children }), next };
 }
 function blocks(lines, depth = 0, tight = false) {
   const out = [];
   if (depth > MAX_DEPTH) {
-    out.push(/* @__PURE__ */ jsx3("p", { children: lines.join("\n") }));
+    out.push(/* @__PURE__ */ jsx4("p", { children: lines.join("\n") }));
     return out;
   }
   for (let at = 0; at < lines.length; ) {
@@ -2278,13 +2596,13 @@ function blocks(lines, depth = 0, tight = false) {
       let end = at + 1;
       while (end < lines.length && !closing.test(lines[end])) end++;
       if (end === lines.length) {
-        out.push(/* @__PURE__ */ jsx3("p", { children: lines.slice(at).join("\n") }));
+        out.push(/* @__PURE__ */ jsx4("p", { children: lines.slice(at).join("\n") }));
         break;
       }
       const indent = indentOf(line2);
       const code = lines.slice(at + 1, end).map((l) => dedent(l, indent));
       out.push(
-        /* @__PURE__ */ jsx3("pre", { "data-language": language.trim() || void 0, children: /* @__PURE__ */ jsx3("code", { children: code.join("\n") }) })
+        /* @__PURE__ */ jsx4("pre", { "data-language": language.trim() || void 0, children: /* @__PURE__ */ jsx4("code", { children: code.join("\n") }) })
       );
       at = end + 1;
       continue;
@@ -2292,19 +2610,19 @@ function blocks(lines, depth = 0, tight = false) {
     const heading = HEADING.exec(line2);
     if (heading) {
       const Tag = heading[1] && heading[1].length < 3 ? "h3" : "h4";
-      out.push(/* @__PURE__ */ jsx3(Tag, { children: keyed(inline(heading[2] ?? "")) }));
+      out.push(/* @__PURE__ */ jsx4(Tag, { children: keyed(inline(heading[2] ?? "")) }));
       at++;
       continue;
     }
     if (RULE.test(line2)) {
-      out.push(/* @__PURE__ */ jsx3("hr", {}));
+      out.push(/* @__PURE__ */ jsx4("hr", {}));
       at++;
       continue;
     }
     if (isTable(lines, at)) {
       const rows = [cellsOf(line2)];
       for (at += 2; at < lines.length && lines[at]?.includes("|"); at++) rows.push(cellsOf(lines[at]));
-      out.push(/* @__PURE__ */ jsx3(Table, { rows }));
+      out.push(/* @__PURE__ */ jsx4(Table, { rows }));
       continue;
     }
     const item = itemOf(line2);
@@ -2318,16 +2636,16 @@ function blocks(lines, depth = 0, tight = false) {
     while (at < lines.length && !isBlank(lines[at]) && !interrupts(lines, at)) at++;
     const text = inline(lines.slice(start, at).join("\n"));
     if (tight && !out.length) out.push(...text);
-    else out.push(/* @__PURE__ */ jsx3("p", { children: keyed(text) }));
+    else out.push(/* @__PURE__ */ jsx4("p", { children: keyed(text) }));
   }
   return out;
 }
 var Markdown = memo(function Markdown2({ text, className = "" }) {
-  return /* @__PURE__ */ jsx3("div", { className: `cs-md ${className}`, children: keyed(blocks(text.split(/\r?\n/))) });
+  return /* @__PURE__ */ jsx4("div", { className: `cs-md ${className}`, children: keyed(blocks(text.split(/\r?\n/))) });
 });
 
 // src/ui/feed.tsx
-import { Fragment as Fragment4, jsx as jsx4, jsxs as jsxs4 } from "react/jsx-runtime";
+import { Fragment as Fragment5, jsx as jsx5, jsxs as jsxs5 } from "react/jsx-runtime";
 var KIND_LABELS = {
   text: "Claude",
   tool: "Tool",
@@ -2338,9 +2656,9 @@ var KIND_LABELS = {
 function ToolLine({ event }) {
   const { name, summary } = toolCall(event);
   const server = toolServer(name);
-  return /* @__PURE__ */ jsxs4(Fragment4, { children: [
-    /* @__PURE__ */ jsx4("span", { className: "cs-tool", title: name, children: toolName(name) }),
-    server && /* @__PURE__ */ jsxs4("span", { className: "cs-server", children: [
+  return /* @__PURE__ */ jsxs5(Fragment5, { children: [
+    /* @__PURE__ */ jsx5("span", { className: "cs-tool", title: name, children: toolName(name) }),
+    server && /* @__PURE__ */ jsxs5("span", { className: "cs-server", children: [
       " ",
       server
     ] }),
@@ -2370,23 +2688,23 @@ function Entry({ sessionId, event }) {
       setProblem(errorText(error));
     }
   };
-  return /* @__PURE__ */ jsxs4("div", { className: `cs-entry cs-entry-${kind}`, children: [
-    /* @__PURE__ */ jsx4("span", { className: "cs-time", children: clock(event.at) }),
-    /* @__PURE__ */ jsxs4("div", { className: "cs-entry-body", children: [
-      kind !== "text" && kind !== "tool" && /* @__PURE__ */ jsx4("span", { className: "cs-kind", children: KIND_LABELS[kind] }),
-      kind === "tool" ? /* @__PURE__ */ jsxs4(Fragment4, { children: [
-        /* @__PURE__ */ jsx4("div", { className: `cs-text${open ? "" : " cs-clamp"}`, children: /* @__PURE__ */ jsx4(ToolLine, { event }) }),
-        open && full && /* @__PURE__ */ jsx4("div", { className: "cs-text cs-input", children: toolInput(event, full.text) })
-      ] }) : kind === "text" ? /* @__PURE__ */ jsx4(
+  return /* @__PURE__ */ jsxs5("div", { className: `cs-entry cs-entry-${kind}`, children: [
+    /* @__PURE__ */ jsx5("span", { className: "cs-time", children: clock(event.at) }),
+    /* @__PURE__ */ jsxs5("div", { className: "cs-entry-body", children: [
+      kind !== "text" && kind !== "tool" && /* @__PURE__ */ jsx5("span", { className: "cs-kind", children: KIND_LABELS[kind] }),
+      kind === "tool" ? /* @__PURE__ */ jsxs5(Fragment5, { children: [
+        /* @__PURE__ */ jsx5("div", { className: `cs-text${open ? "" : " cs-clamp"}`, children: /* @__PURE__ */ jsx5(ToolLine, { event }) }),
+        open && full && /* @__PURE__ */ jsx5("div", { className: "cs-text cs-input", children: toolInput(event, full.text) })
+      ] }) : kind === "text" ? /* @__PURE__ */ jsx5(
         Markdown,
         {
           className: `cs-text${expandable && !open ? " cs-clamp" : ""}`,
           text: open && full ? full.text : event.text
         }
-      ) : /* @__PURE__ */ jsx4("div", { className: `cs-text${open ? "" : " cs-clamp"}`, children: open && full ? full.text : event.text }),
-      open && full?.truncated && /* @__PURE__ */ jsx4("span", { className: "cs-kind", children: "Cut here: the entry is longer than this view allows." }),
-      open && problem && /* @__PURE__ */ jsx4("span", { className: "cs-problem", children: problem }),
-      expandable && /* @__PURE__ */ jsx4("button", { type: "button", className: "cs-more", "aria-expanded": open, onClick: () => void toggle(), children: open ? "Show less" : kind === "tool" ? "Input" : "Show all" })
+      ) : /* @__PURE__ */ jsx5("div", { className: `cs-text${open ? "" : " cs-clamp"}`, children: open && full ? full.text : event.text }),
+      open && full?.truncated && /* @__PURE__ */ jsx5("span", { className: "cs-kind", children: "Cut here: the entry is longer than this view allows." }),
+      open && problem && /* @__PURE__ */ jsx5("span", { className: "cs-problem", children: problem }),
+      expandable && /* @__PURE__ */ jsx5("button", { type: "button", className: "cs-more", "aria-expanded": open, onClick: () => void toggle(), children: open ? "Show less" : kind === "tool" ? "Input" : "Show all" })
     ] })
   ] });
 }
@@ -2436,8 +2754,8 @@ function Feed({ sessionId, live }) {
       setLoading(false);
     }
   };
-  return /* @__PURE__ */ jsxs4(Fragment4, { children: [
-    /* @__PURE__ */ jsx4("div", { className: "cs-feed-bar", children: /* @__PURE__ */ jsx4(
+  return /* @__PURE__ */ jsxs5(Fragment5, { children: [
+    /* @__PURE__ */ jsx5("div", { className: "cs-feed-bar", children: /* @__PURE__ */ jsx5(
       Chips,
       {
         label: "Filter the feed",
@@ -2446,7 +2764,7 @@ function Feed({ sessionId, live }) {
         onChange: setFilter
       }
     ) }),
-    /* @__PURE__ */ jsxs4(
+    /* @__PURE__ */ jsxs5(
       "div",
       {
         ref: box,
@@ -2456,17 +2774,17 @@ function Feed({ sessionId, live }) {
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         },
         children: [
-          feed.older !== null && /* @__PURE__ */ jsx4(Button, { variant: "ghost", size: "xs", loading, onClick: () => void loadOlder(), children: "Load older" }),
-          problem && /* @__PURE__ */ jsx4("p", { className: "cs-problem", children: problem }),
-          Boolean(error) && /* @__PURE__ */ jsx4("p", { className: "cs-problem", children: errorText(error) }),
-          !error && !shown.length && /* @__PURE__ */ jsx4("p", { className: "cs-hint", children: isLoading ? "Loading…" : feed.events.length ? "Nothing of this kind in what is loaded." : "Nothing yet." }),
+          feed.older !== null && /* @__PURE__ */ jsx5(Button, { variant: "ghost", size: "xs", loading, onClick: () => void loadOlder(), children: "Load older" }),
+          problem && /* @__PURE__ */ jsx5("p", { className: "cs-problem", children: problem }),
+          Boolean(error) && /* @__PURE__ */ jsx5("p", { className: "cs-problem", children: errorText(error) }),
+          !error && !shown.length && /* @__PURE__ */ jsx5("p", { className: "cs-hint", children: isLoading ? "Loading…" : feed.events.length ? "Nothing of this kind in what is loaded." : "Nothing yet." }),
           shown.map((event) => {
             const label = dayLabel(event.at, now);
             const changed = label && label !== day;
             if (changed) day = label;
-            return /* @__PURE__ */ jsxs4(Fragment3, { children: [
-              changed && /* @__PURE__ */ jsx4("p", { className: "cs-day", children: label }),
-              /* @__PURE__ */ jsx4(Entry, { sessionId, event })
+            return /* @__PURE__ */ jsxs5(Fragment4, { children: [
+              changed && /* @__PURE__ */ jsx5("p", { className: "cs-day", children: label }),
+              /* @__PURE__ */ jsx5(Entry, { sessionId, event })
             ] }, event.ref ?? event.id);
           })
         ]
@@ -2476,7 +2794,7 @@ function Feed({ sessionId, live }) {
 }
 
 // src/ui/detail.tsx
-import { Fragment as Fragment5, jsx as jsx5, jsxs as jsxs5 } from "react/jsx-runtime";
+import { Fragment as Fragment6, jsx as jsx6, jsxs as jsxs6 } from "react/jsx-runtime";
 function onSubmitEnter(e, submit) {
   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
     e.preventDefault();
@@ -2488,7 +2806,7 @@ function PauseButton({ session }) {
   const [working, setWorking] = useState3(false);
   const paused = session.state === "paused";
   if (!session.canPause) {
-    return /* @__PURE__ */ jsx5(
+    return /* @__PURE__ */ jsx6(
       "span",
       {
         className: "cs-hint",
@@ -2510,8 +2828,8 @@ function PauseButton({ session }) {
   };
   const holdsSlot = session.build === "building";
   const building = holdsSlot || session.state === "building";
-  return /* @__PURE__ */ jsxs5(Fragment5, { children: [
-    /* @__PURE__ */ jsxs5(
+  return /* @__PURE__ */ jsxs6(Fragment6, { children: [
+    /* @__PURE__ */ jsxs6(
       Button2,
       {
         size: "xs",
@@ -2519,12 +2837,12 @@ function PauseButton({ session }) {
         loading: working,
         onClick: () => building && !paused ? setAsking(true) : void run(),
         children: [
-          /* @__PURE__ */ jsx5(Codicon2, { name: paused ? "debug-continue" : "debug-pause" }),
+          /* @__PURE__ */ jsx6(Codicon2, { name: paused ? "debug-continue" : "debug-pause" }),
           paused ? "Resume" : "Pause"
         ]
       }
     ),
-    /* @__PURE__ */ jsx5(
+    /* @__PURE__ */ jsx6(
       ConfirmDialog,
       {
         open: asking,
@@ -2562,10 +2880,10 @@ function Composer({ session, name }) {
       setSending(false);
     }
   };
-  return /* @__PURE__ */ jsxs5("div", { className: "cs-composer", children: [
-    /* @__PURE__ */ jsx5(QuickReplies, { disabled: Boolean(blocked) || sending, onPick: (reply) => change(withReply(text, reply)) }),
-    /* @__PURE__ */ jsxs5("div", { className: "cs-composer-row", children: [
-      /* @__PURE__ */ jsx5(
+  return /* @__PURE__ */ jsxs6("div", { className: "cs-composer", children: [
+    /* @__PURE__ */ jsx6(QuickReplies, { disabled: Boolean(blocked) || sending, onPick: (reply) => change(withReply(text, reply)) }),
+    /* @__PURE__ */ jsxs6("div", { className: "cs-composer-row", children: [
+      /* @__PURE__ */ jsx6(
         Textarea,
         {
           className: "cs-textarea",
@@ -2580,29 +2898,29 @@ function Composer({ session, name }) {
           onKeyDown: (e) => onSubmitEnter(e, () => void send())
         }
       ),
-      /* @__PURE__ */ jsx5(Button2, { size: "sm", disabled: Boolean(blocked) || !text.trim(), loading: sending, onClick: () => void send(), children: "Send" })
+      /* @__PURE__ */ jsx6(Button2, { size: "sm", disabled: Boolean(blocked) || !text.trim(), loading: sending, onClick: () => void send(), children: "Send" })
     ] })
   ] });
 }
 function AskingBlock({ asking }) {
   const plan = asking.kind === "plan";
-  return /* @__PURE__ */ jsxs5("section", { className: "cs-asking", "aria-label": plan ? "Plan to approve" : "Question for you", children: [
-    plan ? /* @__PURE__ */ jsx5("p", { className: "cs-plan", children: asking.plan }) : asking.questions.map((q, i) => (
+  return /* @__PURE__ */ jsxs6("section", { className: "cs-asking", "aria-label": plan ? "Plan to approve" : "Question for you", children: [
+    plan ? /* @__PURE__ */ jsx6("p", { className: "cs-plan", children: asking.plan }) : asking.questions.map((q, i) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: questions have no ID and never reorder
-      /* @__PURE__ */ jsxs5("div", { children: [
-        q.header && /* @__PURE__ */ jsx5("span", { className: "cs-kind", children: q.header }),
-        /* @__PURE__ */ jsx5("p", { className: "cs-question", children: q.question }),
-        /* @__PURE__ */ jsx5("ul", { children: q.options.map((o, n) => (
+      /* @__PURE__ */ jsxs6("div", { children: [
+        q.header && /* @__PURE__ */ jsx6("span", { className: "cs-kind", children: q.header }),
+        /* @__PURE__ */ jsx6("p", { className: "cs-question", children: q.question }),
+        /* @__PURE__ */ jsx6("ul", { children: q.options.map((o, n) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: neither do their options
-          /* @__PURE__ */ jsxs5("li", { children: [
+          /* @__PURE__ */ jsxs6("li", { children: [
             o.label,
-            o.description && /* @__PURE__ */ jsx5("span", { children: o.description })
+            o.description && /* @__PURE__ */ jsx6("span", { children: o.description })
           ] }, n)
         )) }),
-        q.multiSelect && /* @__PURE__ */ jsx5("span", { className: "cs-kind", children: "More than one can be chosen." })
+        q.multiSelect && /* @__PURE__ */ jsx6("span", { className: "cs-kind", children: "More than one can be chosen." })
       ] }, i)
     )),
-    /* @__PURE__ */ jsxs5("p", { className: "cs-hint", children: [
+    /* @__PURE__ */ jsxs6("p", { className: "cs-hint", children: [
       plan ? "Approved" : "Answered",
       " in the session itself, not from here."
     ] })
@@ -2620,10 +2938,10 @@ function CharacterEditor({
     if (wanted && wanted !== persona.name) setCustom(id, { name: wanted });
     onDone();
   };
-  return /* @__PURE__ */ jsxs5("div", { className: "cs-editor", children: [
-    /* @__PURE__ */ jsxs5("label", { htmlFor: "cs-name", children: [
-      /* @__PURE__ */ jsx5("span", { children: "Name" }),
-      /* @__PURE__ */ jsx5(
+  return /* @__PURE__ */ jsxs6("div", { className: "cs-editor", children: [
+    /* @__PURE__ */ jsxs6("label", { htmlFor: "cs-name", children: [
+      /* @__PURE__ */ jsx6("span", { children: "Name" }),
+      /* @__PURE__ */ jsx6(
         Input,
         {
           id: "cs-name",
@@ -2634,16 +2952,43 @@ function CharacterEditor({
         }
       )
     ] }),
-    /* @__PURE__ */ jsxs5("label", { children: [
-      /* @__PURE__ */ jsx5("span", { children: "Temperament" }),
-      /* @__PURE__ */ jsx5("select", { value: persona.archetype.id, onChange: (e) => setCustom(id, { archetype: e.target.value }), children: ARCHETYPES.map((a) => /* @__PURE__ */ jsx5("option", { value: a.id, children: a.name }, a.id)) })
+    /* @__PURE__ */ jsxs6("label", { children: [
+      /* @__PURE__ */ jsx6("span", { children: "Look" }),
+      /* @__PURE__ */ jsxs6(
+        "select",
+        {
+          id: "cs-look",
+          value: persona.look ?? "",
+          onChange: (e) => setCustom(id, { look: e.target.value || void 0 }),
+          children: [
+            /* @__PURE__ */ jsx6("option", { value: "", children: "Generated face" }),
+            ROSTER.map((c) => /* @__PURE__ */ jsxs6("option", { value: c.id, children: [
+              c.name,
+              ", ",
+              c.role.toLowerCase()
+            ] }, c.id))
+          ]
+        }
+      )
     ] }),
-    /* @__PURE__ */ jsxs5("div", { className: "cs-actions", children: [
-      /* @__PURE__ */ jsxs5(Button2, { size: "xs", variant: "secondary", onClick: () => setCustom(id, { face: (custom.face ?? 0) + 1 }), children: [
-        /* @__PURE__ */ jsx5(Codicon2, { name: "refresh" }),
-        " New face"
-      ] }),
-      /* @__PURE__ */ jsx5(
+    /* @__PURE__ */ jsxs6("label", { children: [
+      /* @__PURE__ */ jsx6("span", { children: "Temperament" }),
+      /* @__PURE__ */ jsx6("select", { value: persona.archetype.id, onChange: (e) => setCustom(id, { archetype: e.target.value }), children: ARCHETYPES.map((a) => /* @__PURE__ */ jsx6("option", { value: a.id, children: a.name }, a.id)) })
+    ] }),
+    /* @__PURE__ */ jsxs6("div", { className: "cs-actions", children: [
+      /* @__PURE__ */ jsxs6(
+        Button2,
+        {
+          size: "xs",
+          variant: "secondary",
+          onClick: () => setCustom(id, { face: (custom.face ?? 0) + 1, look: void 0 }),
+          children: [
+            /* @__PURE__ */ jsx6(Codicon2, { name: "refresh" }),
+            " New face"
+          ]
+        }
+      ),
+      /* @__PURE__ */ jsx6(
         Button2,
         {
           size: "xs",
@@ -2655,9 +3000,9 @@ function CharacterEditor({
           children: "Reset"
         }
       ),
-      /* @__PURE__ */ jsx5(Button2, { size: "xs", onClick: save, children: "Done" })
+      /* @__PURE__ */ jsx6(Button2, { size: "xs", onClick: save, children: "Done" })
     ] }),
-    /* @__PURE__ */ jsx5("p", { className: "cs-hint", children: "Only this pane knows about it. The real session keeps its own name." })
+    /* @__PURE__ */ jsx6("p", { className: "cs-hint", children: "Only this pane knows about it. The real session keeps its own name." })
   ] });
 }
 function Facts({ session, detail }) {
@@ -2683,44 +3028,44 @@ function Facts({ session, detail }) {
     ["Last prompt", !done && detail?.promptAt && ago(detail.promptAt, now)],
     ["Claude Code", detail?.version]
   ];
-  return /* @__PURE__ */ jsx5("dl", { className: "cs-facts", children: facts.map(
-    ([label, value, title]) => value && /* @__PURE__ */ jsxs5("div", { title, children: [
-      /* @__PURE__ */ jsx5("dt", { children: label }),
-      /* @__PURE__ */ jsx5("dd", { children: value })
+  return /* @__PURE__ */ jsx6("dl", { className: "cs-facts", children: facts.map(
+    ([label, value, title]) => value && /* @__PURE__ */ jsxs6("div", { title, children: [
+      /* @__PURE__ */ jsx6("dt", { children: label }),
+      /* @__PURE__ */ jsx6("dd", { children: value })
     ] }, label)
   ) });
 }
 var TODO_ICONS = { completed: "pass-filled", in_progress: "play-circle", pending: "circle-large-outline" };
 function Tasks({ detail }) {
-  if (!detail?.todos.length) return /* @__PURE__ */ jsx5("p", { className: "cs-hint cs-pad", children: "No to-do list for this session." });
-  return /* @__PURE__ */ jsx5("ul", { className: "cs-todos", children: detail.todos.map((todo, i) => (
+  if (!detail?.todos.length) return /* @__PURE__ */ jsx6("p", { className: "cs-hint cs-pad", children: "No to-do list for this session." });
+  return /* @__PURE__ */ jsx6("ul", { className: "cs-todos", children: detail.todos.map((todo, i) => (
     // biome-ignore lint/suspicious/noArrayIndexKey: to-dos have no ID and never reorder
-    /* @__PURE__ */ jsxs5("li", { className: `cs-todo cs-todo-${todo.status}`, children: [
-      /* @__PURE__ */ jsx5(Codicon2, { name: TODO_ICONS[todo.status], size: 13 }),
-      /* @__PURE__ */ jsx5("span", { children: todo.status === "in_progress" && todo.active ? todo.active : todo.text })
+    /* @__PURE__ */ jsxs6("li", { className: `cs-todo cs-todo-${todo.status}`, children: [
+      /* @__PURE__ */ jsx6(Codicon2, { name: TODO_ICONS[todo.status], size: 13 }),
+      /* @__PURE__ */ jsx6("span", { children: todo.status === "in_progress" && todo.active ? todo.active : todo.text })
     ] }, i)
   )) });
 }
 function CrewMember({ agent }) {
   const now = useNow();
-  return /* @__PURE__ */ jsxs5("li", { className: `cs-agent${agent.running ? "" : " cs-agent-done"}`, children: [
-    /* @__PURE__ */ jsx5("span", { className: "cs-agent-face", children: /* @__PURE__ */ jsx5(Face, { seed: agent.id, state: agent.state, size: agent.running ? 40 : 28 }) }),
-    /* @__PURE__ */ jsxs5("div", { className: "cs-agent-text", children: [
-      /* @__PURE__ */ jsx5("strong", { children: agent.description || agent.type }),
-      /* @__PURE__ */ jsxs5("span", { children: [
+  return /* @__PURE__ */ jsxs6("li", { className: `cs-agent${agent.running ? "" : " cs-agent-done"}`, children: [
+    /* @__PURE__ */ jsx6("span", { className: "cs-agent-face", children: /* @__PURE__ */ jsx6(Face, { seed: agent.id, state: agent.state, size: agent.running ? 40 : 28 }) }),
+    /* @__PURE__ */ jsxs6("div", { className: "cs-agent-text", children: [
+      /* @__PURE__ */ jsx6("strong", { children: agent.description || agent.type }),
+      /* @__PURE__ */ jsxs6("span", { children: [
         agent.type,
         agent.model ? ` · ${modelName(agent.model)}` : "",
         " ·",
         " ",
         agent.running ? STATE_LABELS[agent.state] : `ended ${ago(agent.lastActivity, now)}`
       ] }),
-      agent.running && /* @__PURE__ */ jsx5("span", { children: activityText(agent, now) })
+      agent.running && /* @__PURE__ */ jsx6("span", { children: activityText(agent, now) })
     ] })
   ] });
 }
 function Crew({ detail }) {
-  if (!detail?.subagents.length) return /* @__PURE__ */ jsx5("p", { className: "cs-hint cs-pad", children: "No subagents in this session." });
-  return /* @__PURE__ */ jsx5("ul", { className: "cs-crew", children: [...detail.subagents].sort((a, b) => Number(b.running) - Number(a.running)).map((agent) => /* @__PURE__ */ jsx5(CrewMember, { agent }, agent.id)) });
+  if (!detail?.subagents.length) return /* @__PURE__ */ jsx6("p", { className: "cs-hint cs-pad", children: "No subagents in this session." });
+  return /* @__PURE__ */ jsx6("ul", { className: "cs-crew", children: [...detail.subagents].sort((a, b) => Number(b.running) - Number(a.running)).map((agent) => /* @__PURE__ */ jsx6(CrewMember, { agent }, agent.id)) });
 }
 function Detail(props) {
   const { session, live } = props;
@@ -2756,13 +3101,13 @@ function Detail(props) {
       label: detail?.subagents.length ? `Subagents ${working ? `${working} busy` : detail.subagents.length}` : "Subagents"
     }
   ];
-  return /* @__PURE__ */ jsxs5("div", { className: `cs-detail cs-is-${session.state}`, children: [
-    /* @__PURE__ */ jsxs5("header", { className: "cs-hero", children: [
-      /* @__PURE__ */ jsxs5("div", { className: "cs-hero-bar", children: [
-        /* @__PURE__ */ jsx5(IconButton, { icon: "arrow-left", label: "Back to everyone", onClick: props.onBack }),
-        /* @__PURE__ */ jsx5(StateTag, { session }),
-        /* @__PURE__ */ jsx5("span", { className: "cs-gap" }),
-        /* @__PURE__ */ jsx5(
+  return /* @__PURE__ */ jsxs6("div", { className: `cs-detail cs-is-${session.state}`, children: [
+    /* @__PURE__ */ jsxs6("header", { className: "cs-hero", children: [
+      /* @__PURE__ */ jsxs6("div", { className: "cs-hero-bar", children: [
+        /* @__PURE__ */ jsx6(IconButton, { icon: "arrow-left", label: "Back to everyone", onClick: props.onBack }),
+        /* @__PURE__ */ jsx6(StateTag, { session }),
+        /* @__PURE__ */ jsx6("span", { className: "cs-gap" }),
+        /* @__PURE__ */ jsx6(
           IconButton,
           {
             icon: custom.pinned ? "pinned" : "pin",
@@ -2771,7 +3116,7 @@ function Detail(props) {
             onClick: () => setCustom(session.id, { pinned: !custom.pinned })
           }
         ),
-        /* @__PURE__ */ jsx5(
+        /* @__PURE__ */ jsx6(
           IconButton,
           {
             icon: "edit",
@@ -2781,41 +3126,42 @@ function Detail(props) {
           }
         )
       ] }),
-      /* @__PURE__ */ jsxs5("div", { className: "cs-hero-body", children: [
-        /* @__PURE__ */ jsxs5("div", { className: "cs-hero-main", children: [
-          /* @__PURE__ */ jsx5(
+      /* @__PURE__ */ jsxs6("div", { className: "cs-hero-body", children: [
+        /* @__PURE__ */ jsxs6("div", { className: "cs-hero-main", children: [
+          /* @__PURE__ */ jsx6(
             Face,
             {
               seed: persona.faceSeed,
+              look: persona.look,
               state: session.state,
               size: 104,
               label: `${persona.name}, ${STATE_LABELS[session.state].toLowerCase()}`
             }
           ),
-          /* @__PURE__ */ jsxs5("div", { className: "cs-hero-text", children: [
-            /* @__PURE__ */ jsx5("h2", { children: persona.name }),
-            /* @__PURE__ */ jsx5("span", { className: "cs-role", title: persona.archetype.temperament, children: persona.archetype.name }),
-            /* @__PURE__ */ jsx5("span", { className: "cs-real", children: session.name }),
-            /* @__PURE__ */ jsx5("span", { className: "cs-path", title: session.cwd ?? void 0, children: session.cwd ?? "Unknown folder" })
+          /* @__PURE__ */ jsxs6("div", { className: "cs-hero-text", children: [
+            /* @__PURE__ */ jsx6("h2", { children: persona.name }),
+            /* @__PURE__ */ jsx6("span", { className: "cs-role", title: persona.archetype.temperament, children: persona.archetype.name }),
+            /* @__PURE__ */ jsx6("span", { className: "cs-real", children: session.name }),
+            /* @__PURE__ */ jsx6("span", { className: "cs-path", title: session.cwd ?? void 0, children: session.cwd ?? "Unknown folder" })
           ] })
         ] }),
-        asking && /* @__PURE__ */ jsx5(AskingBlock, { asking }),
-        /* @__PURE__ */ jsx5(Quip, { session, persona }),
-        (!asking || waitReason(session)) && /* @__PURE__ */ jsx5("p", { className: "cs-now", children: activityText(session, now) }),
-        finished && session.error && /* @__PURE__ */ jsxs5("p", { className: "cs-problem", children: [
+        asking && /* @__PURE__ */ jsx6(AskingBlock, { asking }),
+        /* @__PURE__ */ jsx6(Quip, { session, persona }),
+        (!asking || waitReason(session)) && /* @__PURE__ */ jsx6("p", { className: "cs-now", children: activityText(session, now) }),
+        finished && session.error && /* @__PURE__ */ jsxs6("p", { className: "cs-problem", children: [
           "Its last request failed: ",
           session.error
         ] }),
-        editing && /* @__PURE__ */ jsx5(CharacterEditor, { id: session.id, persona, custom, onDone: () => setEditing(false) }),
-        /* @__PURE__ */ jsx5(Facts, { session, detail }),
-        Boolean(error) && /* @__PURE__ */ jsx5("p", { className: "cs-problem", children: errorText(error) }),
-        /* @__PURE__ */ jsxs5("div", { className: "cs-actions", children: [
-          !finished && /* @__PURE__ */ jsx5(PauseButton, { session }),
-          /* @__PURE__ */ jsxs5(Button2, { size: "xs", variant: "ghost", onClick: () => void copy(session.id, "the session ID"), children: [
-            /* @__PURE__ */ jsx5(Codicon2, { name: "copy" }),
+        editing && /* @__PURE__ */ jsx6(CharacterEditor, { id: session.id, persona, custom, onDone: () => setEditing(false) }),
+        /* @__PURE__ */ jsx6(Facts, { session, detail }),
+        Boolean(error) && /* @__PURE__ */ jsx6("p", { className: "cs-problem", children: errorText(error) }),
+        /* @__PURE__ */ jsxs6("div", { className: "cs-actions", children: [
+          !finished && /* @__PURE__ */ jsx6(PauseButton, { session }),
+          /* @__PURE__ */ jsxs6(Button2, { size: "xs", variant: "ghost", onClick: () => void copy(session.id, "the session ID"), children: [
+            /* @__PURE__ */ jsx6(Codicon2, { name: "copy" }),
             " Copy ID"
           ] }),
-          finished && /* @__PURE__ */ jsxs5(
+          finished && /* @__PURE__ */ jsxs6(
             Button2,
             {
               size: "xs",
@@ -2823,7 +3169,7 @@ function Detail(props) {
               title: session.cwd ? `Run it in ${session.cwd}` : void 0,
               onClick: () => void copy(`claude --resume ${session.id}`, "the resume command"),
               children: [
-                /* @__PURE__ */ jsx5(Codicon2, { name: "terminal" }),
+                /* @__PURE__ */ jsx6(Codicon2, { name: "terminal" }),
                 " Copy resume command"
               ]
             }
@@ -2831,15 +3177,15 @@ function Detail(props) {
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ jsx5("nav", { className: "cs-tabs", children: /* @__PURE__ */ jsx5(Chips, { label: "Detail sections", options: tabs, value: tab, onChange: setTab }) }),
-    /* @__PURE__ */ jsx5("div", { className: "cs-tab", hidden: tab !== "feed", children: /* @__PURE__ */ jsx5(Feed, { sessionId: session.id, live: live && !finished }) }),
-    tab !== "feed" && /* @__PURE__ */ jsx5("div", { className: "cs-scroll", children: tab === "tasks" ? /* @__PURE__ */ jsx5(Tasks, { detail }) : /* @__PURE__ */ jsx5(Crew, { detail }) }),
-    finished ? /* @__PURE__ */ jsx5("p", { className: "cs-hint cs-readonly", children: "Finished, so this is read-only." }) : /* @__PURE__ */ jsx5(Composer, { session, name: persona.name })
+    /* @__PURE__ */ jsx6("nav", { className: "cs-tabs", children: /* @__PURE__ */ jsx6(Chips, { label: "Detail sections", options: tabs, value: tab, onChange: setTab }) }),
+    /* @__PURE__ */ jsx6("div", { className: "cs-tab", hidden: tab !== "feed", children: /* @__PURE__ */ jsx6(Feed, { sessionId: session.id, live: live && !finished }) }),
+    tab !== "feed" && /* @__PURE__ */ jsx6("div", { className: "cs-scroll", children: tab === "tasks" ? /* @__PURE__ */ jsx6(Tasks, { detail }) : /* @__PURE__ */ jsx6(Crew, { detail }) }),
+    finished ? /* @__PURE__ */ jsx6("p", { className: "cs-hint cs-readonly", children: "Finished, so this is read-only." }) : /* @__PURE__ */ jsx6(Composer, { session, name: persona.name })
   ] });
 }
 
 // src/ui/broadcast.tsx
-import { jsx as jsx6, jsxs as jsxs6 } from "react/jsx-runtime";
+import { jsx as jsx7, jsxs as jsxs7 } from "react/jsx-runtime";
 function Broadcast(props) {
   const [text, setText] = useState4("");
   const [asking, setAsking] = useState4(null);
@@ -2869,22 +3215,22 @@ function Broadcast(props) {
     if (delivered.length === results.length) setText("");
     props.onSent(delivered);
   };
-  return /* @__PURE__ */ jsxs6("div", { className: "cs-composer cs-broadcast", children: [
-    outcomes.length > 0 && /* @__PURE__ */ jsx6("ul", { className: "cs-outcomes", "aria-label": "Delivery results", children: outcomes.map(({ session, problem }) => /* @__PURE__ */ jsxs6("li", { className: problem ? "cs-failed" : "cs-ok", children: [
-      /* @__PURE__ */ jsx6(Codicon3, { name: problem ? "error" : "pass", size: 13 }),
-      /* @__PURE__ */ jsxs6("span", { children: [
+  return /* @__PURE__ */ jsxs7("div", { className: "cs-composer cs-broadcast", children: [
+    outcomes.length > 0 && /* @__PURE__ */ jsx7("ul", { className: "cs-outcomes", "aria-label": "Delivery results", children: outcomes.map(({ session, problem }) => /* @__PURE__ */ jsxs7("li", { className: problem ? "cs-failed" : "cs-ok", children: [
+      /* @__PURE__ */ jsx7(Codicon3, { name: problem ? "error" : "pass", size: 13 }),
+      /* @__PURE__ */ jsxs7("span", { children: [
         name(session),
         ": ",
         problem ?? "sent"
       ] })
     ] }, session.id)) }),
-    /* @__PURE__ */ jsxs6("div", { className: "cs-broadcast-head", children: [
-      /* @__PURE__ */ jsx6("span", { children: props.chosen.length ? `Message ${count(props.chosen.length)}` : "Pick who should get the message" }),
-      /* @__PURE__ */ jsx6(Button3, { size: "xs", variant: "ghost", onClick: props.onClose, children: "Done" })
+    /* @__PURE__ */ jsxs7("div", { className: "cs-broadcast-head", children: [
+      /* @__PURE__ */ jsx7("span", { children: props.chosen.length ? `Message ${count(props.chosen.length)}` : "Pick who should get the message" }),
+      /* @__PURE__ */ jsx7(Button3, { size: "xs", variant: "ghost", onClick: props.onClose, children: "Done" })
     ] }),
-    /* @__PURE__ */ jsx6(QuickReplies, { onPick: (reply) => setText(withReply(text, reply)) }),
-    /* @__PURE__ */ jsxs6("div", { className: "cs-composer-row", children: [
-      /* @__PURE__ */ jsx6(
+    /* @__PURE__ */ jsx7(QuickReplies, { onPick: (reply) => setText(withReply(text, reply)) }),
+    /* @__PURE__ */ jsxs7("div", { className: "cs-composer-row", children: [
+      /* @__PURE__ */ jsx7(
         Textarea2,
         {
           className: "cs-textarea",
@@ -2897,9 +3243,9 @@ function Broadcast(props) {
           onKeyDown: (e) => onSubmitEnter(e, ask)
         }
       ),
-      /* @__PURE__ */ jsx6(Button3, { size: "sm", disabled: !text.trim() || !props.chosen.length, onClick: ask, children: "Review" })
+      /* @__PURE__ */ jsx7(Button3, { size: "sm", disabled: !text.trim() || !props.chosen.length, onClick: ask, children: "Review" })
     ] }),
-    /* @__PURE__ */ jsx6(
+    /* @__PURE__ */ jsx7(
       ConfirmDialog2,
       {
         open: asking !== null,
@@ -2909,12 +3255,12 @@ function Broadcast(props) {
         title: `Send to ${count(asking?.length ?? 0)}?`,
         description: "Each one reads it after its current step.",
         confirmLabel: `Send to ${asking?.length ?? 0}`,
-        children: /* @__PURE__ */ jsxs6("div", { className: "cs-review", children: [
-          /* @__PURE__ */ jsx6("ul", { children: asking?.map((s) => /* @__PURE__ */ jsxs6("li", { children: [
-            /* @__PURE__ */ jsx6(MiniFace, { session: s }),
-            /* @__PURE__ */ jsx6("span", { children: name(s) })
+        children: /* @__PURE__ */ jsxs7("div", { className: "cs-review", children: [
+          /* @__PURE__ */ jsx7("ul", { children: asking?.map((s) => /* @__PURE__ */ jsxs7("li", { children: [
+            /* @__PURE__ */ jsx7(MiniFace, { session: s }),
+            /* @__PURE__ */ jsx7("span", { children: name(s) })
           ] }, s.id)) }),
-          /* @__PURE__ */ jsx6("blockquote", { children: text.trim() })
+          /* @__PURE__ */ jsx7("blockquote", { children: text.trim() })
         ] })
       }
     )
@@ -2951,7 +3297,7 @@ function arrange(sessions, custom) {
 }
 
 // src/ui/cast.tsx
-import { jsx as jsx7, jsxs as jsxs7 } from "react/jsx-runtime";
+import { jsx as jsx8, jsxs as jsxs8 } from "react/jsx-runtime";
 function unreachable(s) {
   if (s.state === "finished") return "It has finished";
   if (s.state === "paused") return "It is paused";
@@ -2975,28 +3321,28 @@ function useItem({ session, current, selection, onOpen }) {
     }
   };
 }
-var Tick = ({ on }) => /* @__PURE__ */ jsx7("span", { className: `cs-tick${on ? " cs-tick-on" : ""}`, children: on && /* @__PURE__ */ jsx7(Codicon4, { name: "check", size: 11 }) });
+var Tick = ({ on }) => /* @__PURE__ */ jsx8("span", { className: `cs-tick${on ? " cs-tick-on" : ""}`, children: on && /* @__PURE__ */ jsx8(Codicon4, { name: "check", size: 11 }) });
 function Card(props) {
   const { session } = props;
   const now = useNow();
   const { persona, pinned, picked, button } = useItem(props);
   const folder = folderName(session);
-  return /* @__PURE__ */ jsxs7("button", { ...button, className: `cs-card cs-is-${session.state}`, children: [
-    /* @__PURE__ */ jsxs7("span", { className: "cs-card-top", children: [
-      /* @__PURE__ */ jsx7(Face, { seed: persona.faceSeed, state: session.state, size: 62 }),
-      /* @__PURE__ */ jsxs7("span", { className: "cs-names", children: [
-        /* @__PURE__ */ jsxs7("span", { className: "cs-persona", children: [
-          /* @__PURE__ */ jsx7("span", { className: "cs-cut", children: persona.name }),
-          pinned && /* @__PURE__ */ jsx7(Codicon4, { name: "pinned", size: 11 })
+  return /* @__PURE__ */ jsxs8("button", { ...button, className: `cs-card cs-is-${session.state}`, children: [
+    /* @__PURE__ */ jsxs8("span", { className: "cs-card-top", children: [
+      /* @__PURE__ */ jsx8(Face, { seed: persona.faceSeed, look: persona.look, state: session.state, size: 62 }),
+      /* @__PURE__ */ jsxs8("span", { className: "cs-names", children: [
+        /* @__PURE__ */ jsxs8("span", { className: "cs-persona", children: [
+          /* @__PURE__ */ jsx8("span", { className: "cs-cut", children: persona.name }),
+          pinned && /* @__PURE__ */ jsx8(Codicon4, { name: "pinned", size: 11 })
         ] }),
-        /* @__PURE__ */ jsx7("span", { className: "cs-real", children: session.name }),
-        (folder || !session.cwd) && /* @__PURE__ */ jsx7("span", { className: "cs-folder", children: folder ?? "Unknown folder" })
+        /* @__PURE__ */ jsx8("span", { className: "cs-real", children: session.name }),
+        (folder || !session.cwd) && /* @__PURE__ */ jsx8("span", { className: "cs-folder", children: folder ?? "Unknown folder" })
       ] }),
-      props.selection && /* @__PURE__ */ jsx7(Tick, { on: picked })
+      props.selection && /* @__PURE__ */ jsx8(Tick, { on: picked })
     ] }),
-    /* @__PURE__ */ jsx7(StateTag, { session, short: true }),
-    /* @__PURE__ */ jsx7("span", { className: "cs-activity", children: activityText(session, now) }),
-    /* @__PURE__ */ jsx7(Quip, { session, persona })
+    /* @__PURE__ */ jsx8(StateTag, { session, short: true }),
+    /* @__PURE__ */ jsx8("span", { className: "cs-activity", children: activityText(session, now) }),
+    /* @__PURE__ */ jsx8(Quip, { session, persona })
   ] });
 }
 function Row(props) {
@@ -3004,21 +3350,21 @@ function Row(props) {
   const now = useNow();
   const { persona, pinned, picked, button } = useItem(props);
   const folder = folderName(session);
-  return /* @__PURE__ */ jsxs7("button", { ...button, className: `cs-row cs-is-${session.state}`, children: [
-    props.selection && /* @__PURE__ */ jsx7(Tick, { on: picked }),
-    /* @__PURE__ */ jsx7(Face, { seed: persona.faceSeed, state: session.state, size: 28 }),
-    /* @__PURE__ */ jsxs7("span", { className: "cs-row-text", children: [
-      /* @__PURE__ */ jsxs7("span", { className: "cs-row-names", children: [
-        /* @__PURE__ */ jsx7("span", { className: "cs-persona-inline", children: persona.name }),
-        pinned && /* @__PURE__ */ jsx7(Codicon4, { name: "pinned", size: 11 }),
-        /* @__PURE__ */ jsx7("span", { className: "cs-real-inline", children: session.name })
+  return /* @__PURE__ */ jsxs8("button", { ...button, className: `cs-row cs-is-${session.state}`, children: [
+    props.selection && /* @__PURE__ */ jsx8(Tick, { on: picked }),
+    /* @__PURE__ */ jsx8(Face, { seed: persona.faceSeed, look: persona.look, state: session.state, size: 28 }),
+    /* @__PURE__ */ jsxs8("span", { className: "cs-row-text", children: [
+      /* @__PURE__ */ jsxs8("span", { className: "cs-row-names", children: [
+        /* @__PURE__ */ jsx8("span", { className: "cs-persona-inline", children: persona.name }),
+        pinned && /* @__PURE__ */ jsx8(Codicon4, { name: "pinned", size: 11 }),
+        /* @__PURE__ */ jsx8("span", { className: "cs-real-inline", children: session.name })
       ] }),
-      /* @__PURE__ */ jsxs7("span", { className: "cs-row-activity", children: [
+      /* @__PURE__ */ jsxs8("span", { className: "cs-row-activity", children: [
         folder ? `${folder} · ` : "",
         activityText(session, now)
       ] })
     ] }),
-    session.state !== "finished" && /* @__PURE__ */ jsx7(StateTag, { session, short: true })
+    session.state !== "finished" && /* @__PURE__ */ jsx8(StateTag, { session, short: true })
   ] });
 }
 function Cast(props) {
@@ -3050,11 +3396,11 @@ function Cast(props) {
     selection: props.selection,
     onOpen: props.onOpen
   });
-  return /* @__PURE__ */ jsxs7("div", { className: "cs-cast", children: [
-    /* @__PURE__ */ jsxs7("div", { className: "cs-filters", children: [
-      /* @__PURE__ */ jsxs7("label", { className: "cs-search", children: [
-        /* @__PURE__ */ jsx7(Codicon4, { name: "search", size: 13 }),
-        /* @__PURE__ */ jsx7(
+  return /* @__PURE__ */ jsxs8("div", { className: "cs-cast", children: [
+    /* @__PURE__ */ jsxs8("div", { className: "cs-filters", children: [
+      /* @__PURE__ */ jsxs8("label", { className: "cs-search", children: [
+        /* @__PURE__ */ jsx8(Codicon4, { name: "search", size: 13 }),
+        /* @__PURE__ */ jsx8(
           "input",
           {
             type: "text",
@@ -3066,26 +3412,26 @@ function Cast(props) {
           }
         )
       ] }),
-      /* @__PURE__ */ jsx7(Chips, { label: "Filter by state", options, value: group, onChange: setGroup })
+      /* @__PURE__ */ jsx8(Chips, { label: "Filter by state", options, value: group, onChange: setGroup })
     ] }),
-    /* @__PURE__ */ jsxs7("div", { className: "cs-scroll", children: [
-      live.length > 0 && /* @__PURE__ */ jsx7("div", { className: settings.layout === "grid" ? "cs-grid" : "cs-list", children: live.map((s) => /* @__PURE__ */ jsx7(Item, { ...item(s) }, s.id)) }),
-      !live.length && !done.length && /* @__PURE__ */ jsx7(
+    /* @__PURE__ */ jsxs8("div", { className: "cs-scroll", children: [
+      live.length > 0 && /* @__PURE__ */ jsx8("div", { className: settings.layout === "grid" ? "cs-grid" : "cs-list", children: live.map((s) => /* @__PURE__ */ jsx8(Item, { ...item(s) }, s.id)) }),
+      !live.length && !done.length && /* @__PURE__ */ jsx8(
         EmptyState,
         {
           title: everyone.length ? "Nobody matches" : "No Claude Code sessions running",
           description: everyone.length ? "Try another word or filter." : "They appear here as soon as one starts."
         }
       ),
-      done.length > 0 && /* @__PURE__ */ jsxs7("section", { className: "cs-finished", children: [
-        /* @__PURE__ */ jsxs7("h3", { children: [
+      done.length > 0 && /* @__PURE__ */ jsxs8("section", { className: "cs-finished", children: [
+        /* @__PURE__ */ jsxs8("h3", { children: [
           "Recently finished ",
-          /* @__PURE__ */ jsxs7("span", { children: [
+          /* @__PURE__ */ jsxs8("span", { children: [
             finishedRange(finished.length, props.hours, props.cut),
             ", read-only"
           ] })
         ] }),
-        /* @__PURE__ */ jsx7("div", { className: "cs-list", children: done.map((s) => /* @__PURE__ */ jsx7(Row, { ...item(s) }, s.id)) })
+        /* @__PURE__ */ jsx8("div", { className: "cs-list", children: done.map((s) => /* @__PURE__ */ jsx8(Row, { ...item(s) }, s.id)) })
       ] })
     ] })
   ] });
@@ -4032,7 +4378,7 @@ var pane_default = `.cs-root {
 // src/ui/preferences.tsx
 import { Button as Button4, Switch, Textarea as Textarea3, useValue as useValue5 } from "@hermes/plugin-sdk";
 import { useState as useState6 } from "react";
-import { jsx as jsx8, jsxs as jsxs8 } from "react/jsx-runtime";
+import { jsx as jsx9, jsxs as jsxs9 } from "react/jsx-runtime";
 var TOGGLES = [
   ["quips", "Quips", "The lines characters mutter. They come from this plugin, not from the session."],
   ["motion", "Animated faces", "Blinking and breathing. Always off when your system asks for reduced motion."],
@@ -4046,18 +4392,18 @@ function Preferences({ onClose }) {
     const lines = text.split("\n").map((l) => l.trim().slice(0, 500));
     setSettings({ quickReplies: [...new Set(lines.filter(Boolean))].slice(0, 12) });
   };
-  return /* @__PURE__ */ jsxs8("div", { className: "cs-preferences", children: [
-    /* @__PURE__ */ jsxs8("div", { className: "cs-hero-bar", children: [
-      /* @__PURE__ */ jsx8(IconButton, { icon: "arrow-left", label: "Back", onClick: onClose }),
-      /* @__PURE__ */ jsx8("h2", { children: "Settings" })
+  return /* @__PURE__ */ jsxs9("div", { className: "cs-preferences", children: [
+    /* @__PURE__ */ jsxs9("div", { className: "cs-hero-bar", children: [
+      /* @__PURE__ */ jsx9(IconButton, { icon: "arrow-left", label: "Back", onClick: onClose }),
+      /* @__PURE__ */ jsx9("h2", { children: "Settings" })
     ] }),
-    /* @__PURE__ */ jsxs8("div", { className: "cs-preferences-body", children: [
-      TOGGLES.map(([key2, label, help]) => /* @__PURE__ */ jsxs8("div", { className: "cs-setting", children: [
-        /* @__PURE__ */ jsxs8("div", { children: [
-          /* @__PURE__ */ jsx8("strong", { children: label }),
-          /* @__PURE__ */ jsx8("p", { className: "cs-hint", children: help })
+    /* @__PURE__ */ jsxs9("div", { className: "cs-preferences-body", children: [
+      TOGGLES.map(([key2, label, help]) => /* @__PURE__ */ jsxs9("div", { className: "cs-setting", children: [
+        /* @__PURE__ */ jsxs9("div", { children: [
+          /* @__PURE__ */ jsx9("strong", { children: label }),
+          /* @__PURE__ */ jsx9("p", { className: "cs-hint", children: help })
         ] }),
-        /* @__PURE__ */ jsx8(
+        /* @__PURE__ */ jsx9(
           Switch,
           {
             size: "xs",
@@ -4067,10 +4413,10 @@ function Preferences({ onClose }) {
           }
         )
       ] }, key2)),
-      /* @__PURE__ */ jsxs8("div", { className: "cs-setting cs-setting-tall", children: [
-        /* @__PURE__ */ jsx8("strong", { children: "Quick replies" }),
-        /* @__PURE__ */ jsx8("p", { className: "cs-hint", children: "One per line, up to 12. They fill the message box; you still press Send." }),
-        /* @__PURE__ */ jsx8(
+      /* @__PURE__ */ jsxs9("div", { className: "cs-setting cs-setting-tall", children: [
+        /* @__PURE__ */ jsx9("strong", { children: "Quick replies" }),
+        /* @__PURE__ */ jsx9("p", { className: "cs-hint", children: "One per line, up to 12. They fill the message box; you still press Send." }),
+        /* @__PURE__ */ jsx9(
           Textarea3,
           {
             className: "cs-textarea",
@@ -4080,14 +4426,14 @@ function Preferences({ onClose }) {
             onChange: (e) => change(e.target.value)
           }
         ),
-        /* @__PURE__ */ jsx8("div", { children: /* @__PURE__ */ jsx8(Button4, { size: "xs", variant: "ghost", onClick: () => change(DEFAULTS.quickReplies.join("\n")), children: "Restore defaults" }) })
+        /* @__PURE__ */ jsx9("div", { children: /* @__PURE__ */ jsx9(Button4, { size: "xs", variant: "ghost", onClick: () => change(DEFAULTS.quickReplies.join("\n")), children: "Restore defaults" }) })
       ] })
     ] })
   ] });
 }
 
 // src/ui/pane.tsx
-import { Fragment as Fragment6, jsx as jsx9, jsxs as jsxs9 } from "react/jsx-runtime";
+import { Fragment as Fragment7, jsx as jsx10, jsxs as jsxs10 } from "react/jsx-runtime";
 var WIDE = 680;
 function Pane({ copy }) {
   const root = useRef2(null);
@@ -4142,19 +4488,19 @@ function Pane({ copy }) {
   const problem = running.error ? errorText(running.error) : null;
   let body = null;
   if (!running.data) {
-    body = problem ? /* @__PURE__ */ jsx9(
+    body = problem ? /* @__PURE__ */ jsx10(
       EmptyState2,
       {
         title: "Can't reach the sessions backend",
         description: `${problem}. It has to be enabled in the profile you are using, so open a chat of the profile it was installed for.`
       }
-    ) : /* @__PURE__ */ jsx9(EmptyState2, { title: "Loading sessions…" });
+    ) : /* @__PURE__ */ jsx10(EmptyState2, { title: "Loading sessions…" });
   } else if (preferences) {
-    body = /* @__PURE__ */ jsx9(Preferences, { onClose: () => setPreferences(false) });
+    body = /* @__PURE__ */ jsx10(Preferences, { onClose: () => setPreferences(false) });
   } else {
-    body = /* @__PURE__ */ jsxs9(Fragment6, { children: [
-      castVisible && /* @__PURE__ */ jsxs9("div", { className: "cs-side", children: [
-        /* @__PURE__ */ jsx9(
+    body = /* @__PURE__ */ jsxs10(Fragment7, { children: [
+      castVisible && /* @__PURE__ */ jsxs10("div", { className: "cs-side", children: [
+        /* @__PURE__ */ jsx10(
           Cast,
           {
             sessions,
@@ -4166,7 +4512,7 @@ function Pane({ copy }) {
             onOpen: show
           }
         ),
-        chosen && /* @__PURE__ */ jsx9(
+        chosen && /* @__PURE__ */ jsx10(
           Broadcast,
           {
             chosen: sessions.filter((s) => chosen.has(s.id) && !unreachable(s)),
@@ -4175,25 +4521,25 @@ function Pane({ copy }) {
           }
         )
       ] }),
-      open && (wide || !chosen) && /* @__PURE__ */ jsx9(Detail, { session: open, live: onScreen, copy, onBack: () => show(null) }, open.id)
+      open && (wide || !chosen) && /* @__PURE__ */ jsx10(Detail, { session: open, live: onScreen, copy, onBack: () => show(null) }, open.id)
     ] });
   }
-  return /* @__PURE__ */ jsxs9(Now, { value: now, children: [
-    /* @__PURE__ */ jsx9("style", { children: faces_default + pane_default }),
-    /* @__PURE__ */ jsxs9(
+  return /* @__PURE__ */ jsxs10(Now, { value: now, children: [
+    /* @__PURE__ */ jsx10("style", { children: faces_default + pane_default }),
+    /* @__PURE__ */ jsxs10(
       "div",
       {
         ref: root,
         className: `cs-root${wide && open ? " cs-split" : ""}${onScreen && settings.motion ? "" : " cs-still"}${clear.className}`,
         style: clear.style,
         children: [
-          castVisible && running.data && /* @__PURE__ */ jsxs9("div", { className: "cs-bar", children: [
-            /* @__PURE__ */ jsxs9("strong", { children: [
+          castVisible && running.data && /* @__PURE__ */ jsxs10("div", { className: "cs-bar", children: [
+            /* @__PURE__ */ jsxs10("strong", { children: [
               sessions.length,
               " running"
             ] }),
-            /* @__PURE__ */ jsx9("span", { className: "cs-gap" }),
-            /* @__PURE__ */ jsx9(
+            /* @__PURE__ */ jsx10("span", { className: "cs-gap" }),
+            /* @__PURE__ */ jsx10(
               IconButton,
               {
                 icon: settings.layout === "grid" ? "list-unordered" : "layout",
@@ -4201,7 +4547,7 @@ function Pane({ copy }) {
                 onClick: () => setSettings({ layout: settings.layout === "grid" ? "list" : "grid" })
               }
             ),
-            /* @__PURE__ */ jsx9(
+            /* @__PURE__ */ jsx10(
               IconButton,
               {
                 icon: "megaphone",
@@ -4210,19 +4556,19 @@ function Pane({ copy }) {
                 onClick: () => setChosen(chosen ? null : /* @__PURE__ */ new Set())
               }
             ),
-            /* @__PURE__ */ jsx9(IconButton, { icon: "settings-gear", label: "Settings", onClick: () => setPreferences(true) })
+            /* @__PURE__ */ jsx10(IconButton, { icon: "settings-gear", label: "Settings", onClick: () => setPreferences(true) })
           ] }),
-          running.data && problem && /* @__PURE__ */ jsxs9("p", { className: "cs-notice", children: [
+          running.data && problem && /* @__PURE__ */ jsxs10("p", { className: "cs-notice", children: [
             "Not updating: ",
             problem
           ] }),
-          running.data?.warning && /* @__PURE__ */ jsx9("p", { className: "cs-notice", children: running.data.warning }),
-          running.data && old && /* @__PURE__ */ jsx9("p", { className: "cs-notice", children: "The backend is older than this pane. Install both parts to see everything." }),
-          Boolean(past.error) && /* @__PURE__ */ jsxs9("p", { className: "cs-notice", children: [
+          running.data?.warning && /* @__PURE__ */ jsx10("p", { className: "cs-notice", children: running.data.warning }),
+          running.data && old && /* @__PURE__ */ jsx10("p", { className: "cs-notice", children: "The backend is older than this pane. Install both parts to see everything." }),
+          Boolean(past.error) && /* @__PURE__ */ jsxs10("p", { className: "cs-notice", children: [
             "Finished sessions are unavailable: ",
             errorText(past.error)
           ] }),
-          /* @__PURE__ */ jsx9("div", { className: "cs-body", children: body })
+          /* @__PURE__ */ jsx10("div", { className: "cs-body", children: body })
         ]
       }
     )
@@ -4230,7 +4576,7 @@ function Pane({ copy }) {
 }
 
 // src/index.tsx
-import { jsx as jsx10 } from "react/jsx-runtime";
+import { jsx as jsx11 } from "react/jsx-runtime";
 var plugin = {
   id: ID,
   name: "Claude Sessions",
@@ -4243,7 +4589,7 @@ var plugin = {
       area: "panes",
       title: "Claude sessions",
       data: { placement: "right", width: "380px" },
-      render: () => /* @__PURE__ */ jsx10(Pane, { copy: (text) => ctx.os.writeClipboard(text) })
+      render: () => /* @__PURE__ */ jsx11(Pane, { copy: (text) => ctx.os.writeClipboard(text) })
     });
     ctx.register({
       id: "show",

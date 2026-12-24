@@ -8,6 +8,8 @@ export interface Custom {
   name?: string
   /** How often the face was rerolled. */
   face?: number
+  /** A roster character to show instead of the generated face. */
+  look?: string
   archetype?: string
   pinned?: boolean
 }
@@ -16,6 +18,7 @@ export interface Persona {
   name: string
   archetype: Archetype
   faceSeed: string
+  look?: string
 }
 
 /** The names of an ID, best first. Only a character whose name is taken moves on from the first. */
@@ -33,6 +36,7 @@ export function personaOf(id: string, custom: Custom = {}, choice = 0): Persona 
     name: custom.name || generatedName(id, choice),
     archetype: ARCHETYPES.find((a) => a.id === custom.archetype) ?? pick(id, 'archetype', ARCHETYPES),
     faceSeed: custom.face ? `${id}#${custom.face}` : id,
+    look: custom.look,
   }
 }
 
