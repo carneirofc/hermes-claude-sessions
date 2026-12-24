@@ -290,13 +290,38 @@ def _holds_build_lock(cgroup: str, build_lock: Path) -> bool:
     return False
 
 
+def _lock_file(path: Path) -> tuple[str, str]:
+    """(device, inode) of a file as ``/proc/locks`` prints them. The device is "" when it can't be told.
+
+    It is the device of the mounted file system. On btrfs, ``stat`` gives that of the subvolume
+    instead, but mountinfo has the right one. Opening with O_PATH only names the file: it neither
+    reads it nor waits.
+    """
+    fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+    try:
+        inode, device = str(os.fstat(fd).st_ino), ""
+        try:
+            info = (PROC / "self/fdinfo" / str(fd)).read_text()
+            mount = info.split("mnt_id:", 1)[1].split()[0]
+            for line in (PROC / "self/mountinfo").read_text().splitlines():
+                fields = line.split()
+                if fields[0] == mount:
+                    major, minor = fields[2].split(":")
+                    device = f"{int(major):02x}:{int(minor):02x}"
+        except (OSError, ValueError, IndexError):
+            pass
+        return device, inode
+    finally:
+        os.close(fd)
+
+
 def _build_queue(cgroups: list[str]) -> dict[str, str]:
     """Map cgroup -> 'building' or 'queued' for the shared build lock, when one is configured."""
     build_lock = _settings()["build_lock"]
     if build_lock is None:
         return {}
     try:
-        inode = str(build_lock.stat().st_ino)
+        device, inode = _lock_file(build_lock)
         lines = (PROC / "locks").read_text().splitlines()
     except OSError:
         return {}
@@ -305,7 +330,11 @@ def _build_queue(cgroups: list[str]) -> dict[str, str]:
     for line in lines:
         waiting = "->" in line
         parts = line.replace("->", " ").split()
-        if len(parts) < 6 or parts[5].rsplit(":", 1)[-1] != inode:
+        if len(parts) < 6:
+            continue
+        on, _, number = parts[5].rpartition(":")
+        # Without a device the inode has to do: a wrong "not building" is worse than a wrong "building".
+        if number != inode or (device and on != device):
             continue
         held = True
         cgroup = _cgroup(int(parts[4])) if parts[4].isdigit() else ""
