@@ -92,6 +92,8 @@ BUILD_COMMAND = re.compile(
     r"|(?:pnpm|npm|yarn|bun)(?:\s+run)?\s+build[\w:-]*)(?=\s|$|[;&|)])"
 )
 
+DIRECTION = re.compile(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
 
 def _whole(value: object) -> object:
     """Text without half an emoji, which the pane sends when the length limit cuts one."""
@@ -149,12 +151,21 @@ def _cut(value: object, limit: int) -> str:
     return text if len(text) <= limit else f"{text[: limit - 1]}…"
 
 
-def _inside(path: Path, folder: Path) -> bool:
-    """False when a link leads out of the folder."""
+def _name(value: object) -> str:
+    """A name without the characters that would reorder the text around it."""
+    return _cut(DIRECTION.sub("", value) if isinstance(value, str) else "", NAME_CHARS)
+
+
+def _inside(path: Path, folder: Path) -> Path | None:
+    """The path with every link followed, or None when that leads out of the folder.
+
+    Open what this returns, not what it was given: a link may change after the check.
+    """
     try:
-        return path.resolve().is_relative_to(folder.resolve())
-    except (OSError, RuntimeError):
-        return False
+        real, root = os.path.realpath(path), os.path.realpath(folder)
+    except (OSError, ValueError):
+        return None
+    return Path(real) if real.startswith(root + os.sep) else None
 
 
 # -- settings and small cached files -----------------------------------------
@@ -587,14 +598,16 @@ def _transcript(session_id: str, cwd: object = None) -> Path | None:
         return None
     projects = CLAUDE / "projects"
     if cwd:
-        path = projects / re.sub(r"[^A-Za-z0-9]", "-", str(cwd)) / f"{session_id}.jsonl"
-        if os.path.isfile(path) and _inside(path, projects):  # unlike Path.is_file, False for a name that is too long
+        path = _inside(projects / re.sub(r"[^A-Za-z0-9]", "-", str(cwd)) / f"{session_id}.jsonl", projects)
+        if path and os.path.isfile(path):  # unlike Path.is_file, False for a name that is too long
             return path
     known = _paths.get(session_id)
-    if known and known.is_file() and _inside(known, projects):
+    known = known and _inside(known, projects)
+    if known and known.is_file():
         return known
-    for path in projects.glob(f"*/{session_id}.jsonl"):
-        if path.is_file() and _inside(path, projects):
+    for found in projects.glob(f"*/{session_id}.jsonl"):
+        path = _inside(found, projects)
+        if path and path.is_file():
             with _lock:
                 _paths[session_id] = path
                 while len(_paths) > 500:
@@ -756,18 +769,18 @@ def _state(status: str, frozen: bool, build: str | None, digest: Digest | None, 
 
 def _todos(session_id: str, digest: Digest | None) -> list[dict]:
     """The task list Claude Code keeps on disk, or the last TodoWrite call in the transcript."""
-    folder = CLAUDE / "tasks" / session_id
+    folder = _inside(CLAUDE / "tasks" / session_id, CLAUDE / "tasks")
     try:
-        found = (p for p in folder.glob("*.json") if re.fullmatch(r"[0-9]+", p.stem))
-        files = sorted(found, key=lambda p: int(p.stem)) if _inside(folder, CLAUDE / "tasks") else []
+        found = (p for p in folder.glob("*.json") if re.fullmatch(r"[0-9]+", p.stem)) if folder else ()
+        files = sorted(found, key=lambda p: int(p.stem))
     except OSError:
         files = []
     return _todo_rows([_json_file(p) for p in files[:200]]) if files else (digest.todos if digest else [])
 
 
 def _subagents(path: Path | None, live: bool) -> list[dict]:
-    folder = path and path.with_suffix("") / "subagents"
-    if folder is None or not _inside(folder, CLAUDE / "projects"):
+    folder = path and _inside(path.with_suffix("") / "subagents", CLAUDE / "projects")
+    if folder is None:
         return []
     found = []
     try:
@@ -823,7 +836,7 @@ def _row(entry: dict, cgroup: str, build: str | None) -> dict:
     ask = _open_ask(status, digest) if state["state"] == "waiting" else None
     return {
         "id": session_id,
-        "name": _cut(entry.get("name"), NAME_CHARS) or Path(cwd).name,
+        "name": _name(entry.get("name")) or _name(Path(cwd).name),
         "cwd": cwd or None,
         "status": "paused" if frozen else status,
         "startedAt": _number(entry.get("startedAt")),
@@ -850,7 +863,7 @@ def _finished_row(path: Path, modified: float) -> dict | None:
     ended = int(modified * 1000)
     return {
         "id": path.stem,
-        "name": digest.title or digest.name or (Path(digest.cwd).name if digest.cwd else "Unnamed session"),
+        "name": _name(digest.title) or _name(digest.name) or _name(Path(digest.cwd or "").name) or "Unnamed session",
         "cwd": digest.cwd,
         "status": "finished",
         "state": "finished",
@@ -900,8 +913,10 @@ def list_finished() -> dict:
         except OSError:
             continue
         # A file touched moments ago may belong to a session that has not registered yet.
-        if FINISHED_GRACE_S <= now - modified <= settings["finished_hours"] * 3600 and _inside(path, projects):
-            recent.append((modified, path))
+        if FINISHED_GRACE_S <= now - modified <= settings["finished_hours"] * 3600:
+            real = _inside(path, projects)
+            if real:
+                recent.append((modified, real))
     recent.sort(reverse=True)
     limit = settings["finished_limit"]
     rows: list[dict] = []

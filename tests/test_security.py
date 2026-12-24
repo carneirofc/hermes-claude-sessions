@@ -223,6 +223,40 @@ def test_linked_subagents_and_tasks_are_not_read(machine, client):
     assert (detail["subagents"], detail["todos"]) == ([], [])
 
 
+def test_a_link_changed_after_the_check_is_not_followed(machine, client):
+    """What was checked is what gets opened, not a path that may lead elsewhere by then."""
+    session = machine.session()
+    path = machine.transcript(session, text("mine"))
+    real = path.parent.with_name("real")
+    path.parent.rename(real)
+    path.parent.symlink_to(real)
+    checked = machine.api._transcript(session, "/work/demo")
+    secret = outside(machine, "project")
+    secret.mkdir()
+    (secret / path.name).write_text(json.dumps({**text("secret"), "timestamp": "2026-01-01T00:00:00Z"}) + "\n")
+    path.parent.unlink()
+    path.parent.symlink_to(secret)
+    events, _ = machine.api._page(checked, None)
+    assert [e["text"] for e in events] == ["mine"]
+
+
+def test_a_folder_that_only_starts_like_the_right_one_is_outside(machine):
+    folder = machine.root / "claude/projects"
+    assert machine.api._inside(machine.root / "claude/projects-old/a", folder) is None
+    assert machine.api._inside(folder / "a", folder) == (folder / "a").resolve()
+
+
+def test_direction_characters_in_a_name_are_dropped(machine, client):
+    """They would reorder the text around the name in the pane."""
+    running = machine.session(name="ab\u202ecd\u2066ef\u200f")
+    machine.session(name="\u202e", cwd="/work/fallback")
+    names = {r["id"]: r["name"] for r in client.get("sessions").json()["sessions"]}
+    assert names.pop(running) == "abcdef"
+    assert list(names.values()) == ["fallback"]
+    machine.transcript("a" * 36, {"type": "custom-title", "customTitle": "x\u202ey"}, text("hi"), cwd="/gone", age=600)
+    assert [r["name"] for r in client.get("finished").json()["sessions"]] == ["xy"]
+
+
 # -- the inbox socket ----------------------------------------------------------
 
 

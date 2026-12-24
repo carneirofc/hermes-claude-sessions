@@ -63,7 +63,7 @@ function Card(props: ItemProps) {
   return (
     <button {...button} className={`cs-card cs-is-${session.state}`}>
       <span className="cs-card-top">
-        <Face seed={persona.faceSeed} state={session.state} size={62} />
+        <Face seed={persona.faceSeed} look={persona.look} state={session.state} size={62} />
         <span className="cs-names">
           <span className="cs-persona">
             <span className="cs-cut">{persona.name}</span>
@@ -89,7 +89,7 @@ function Row(props: ItemProps) {
   return (
     <button {...button} className={`cs-row cs-is-${session.state}`}>
       {props.selection && <Tick on={picked} />}
-      <Face seed={persona.faceSeed} state={session.state} size={28} />
+      <Face seed={persona.faceSeed} look={persona.look} state={session.state} size={28} />
       <span className="cs-row-text">
         <span className="cs-row-names">
           <span className="cs-persona-inline">{persona.name}</span>

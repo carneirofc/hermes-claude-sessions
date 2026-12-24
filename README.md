@@ -111,6 +111,8 @@ Everything is derived from the session ID, so a session looks and sounds the sam
 
 - **Face:** a hash of the ID picks the palette, body shape, eyes, brows, mouth, headgear and accessories. The SVG is
   drawn in code. No images are downloaded.
+- **Look:** you can swap the generated face for one of twelve hand-drawn characters, such as a clockwork witch or a fox
+  sysadmin. Edit a character and choose one under "Look". "New face" goes back to a generated one.
 - **Expression:** follows the state: working, reading, editing, running a command, building, queued, waiting for you,
   idle, asleep (idle for 30 minutes), paused, error or finished. Animation stops when the pane is hidden or your system
   asks for reduced motion.
@@ -119,6 +121,8 @@ Everything is derived from the session ID, so a session looks and sounds the sam
 - **Quips:** a fixed set of lines for each archetype and state, shown in italics behind a dashed line. They only use facts
   that the pane knows, such as the current tool or how long it has run. No session said them, and they are never sent
   to one.
+
+![The twelve hand-drawn characters in every state](docs/roster.png)
 
 Your changes to a character stay in the pane's own storage. The real session name and folder always stay visible.
 

@@ -334,6 +334,26 @@ test('rename, reroll, pin and reset are kept in storage', async () => {
   assert.deepEqual(saved(), { pinned: true })
 })
 
+test('a roster character can be picked, and a new face goes back to a generated one', async () => {
+  await start()
+  await open('tide-table-parser')
+  const id = SESSIONS[0]?.id as string
+  const saved = () => (storage.get('characters') as Record<string, object>)[id]
+  const face = () => document.querySelector('.cs-hero-main svg')?.innerHTML
+  await click(/^Change name/)
+  const before = face()
+  const picker = document.querySelector<HTMLSelectElement>('#cs-look')
+  assert.equal(picker?.options.length, 13)
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(picker, 'marisol')
+    picker?.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  assert.deepEqual(saved(), { look: 'marisol' })
+  assert.notEqual(face(), before)
+  await click('New face')
+  assert.deepEqual(saved(), { face: 1 })
+})
+
 test('two sessions with one generated name are told apart everywhere', async () => {
   // Both of these IDs give the same name.
   const ids = ['00000007-2222-4333-8444-555566667777', '0000004c-2222-4333-8444-555566667777']

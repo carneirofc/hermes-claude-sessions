@@ -5,6 +5,7 @@ import type { PluginContext } from '@hermes/plugin-sdk'
 import { createRoot } from 'react-dom/client'
 import { Face } from '../../src/faces/face.tsx'
 import faces from '../../src/faces/faces.css'
+import { ROSTER } from '../../src/faces/roster.tsx'
 import plugin from '../../src/index.tsx'
 import { STATE_LABELS, STATES } from '../../src/states.ts'
 import { fakeRest, NOW } from '../fixtures.ts'
@@ -29,7 +30,30 @@ const root = createRoot(document.getElementById('pane') as HTMLElement)
 
 const seeds = Array.from({ length: 40 }, (_, i) => `sample-${i}`)
 
-if (query.has('faces')) {
+if (query.has('roster')) {
+  root.render(
+    <div className="sheet">
+      <style>{faces}</style>
+      <h2>The roster in every state</h2>
+      {ROSTER.map(({ id }) => (
+        <div key={id}>
+          {STATES.map((state) => (
+            <figure key={state}>
+              <Face seed={id} look={id} state={state} size={72} />
+              <figcaption>{STATE_LABELS[state].replace(' for the build slot', '')}</figcaption>
+            </figure>
+          ))}
+        </div>
+      ))}
+      <h2>At 28 pixels</h2>
+      <div>
+        {ROSTER.map(({ id }) => (
+          <Face key={id} seed={id} look={id} state="idle" size={28} />
+        ))}
+      </div>
+    </div>,
+  )
+} else if (query.has('faces')) {
   root.render(
     <div className="sheet">
       <style>{faces}</style>
