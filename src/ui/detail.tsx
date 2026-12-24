@@ -12,6 +12,7 @@ import {
   type Subagent,
 } from '../backend.ts'
 import { Face } from '../faces/face.tsx'
+import { ROSTER } from '../faces/roster.tsx'
 import { activityText, ago, branchName, duration, modelName, tokens, waitReason } from '../format.ts'
 import { ARCHETYPES } from '../persona/archetypes.ts'
 import type { Custom, Persona } from '../persona/persona.ts'
@@ -208,6 +209,21 @@ function CharacterEditor({
         />
       </label>
       <label>
+        <span>Look</span>
+        <select
+          id="cs-look"
+          value={persona.look ?? ''}
+          onChange={(e) => setCustom(id, { look: e.target.value || undefined })}
+        >
+          <option value="">Generated face</option>
+          {ROSTER.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}, {c.role.toLowerCase()}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
         <span>Temperament</span>
         <select value={persona.archetype.id} onChange={(e) => setCustom(id, { archetype: e.target.value })}>
           {ARCHETYPES.map((a) => (
@@ -218,7 +234,11 @@ function CharacterEditor({
         </select>
       </label>
       <div className="cs-actions">
-        <Button size="xs" variant="secondary" onClick={() => setCustom(id, { face: (custom.face ?? 0) + 1 })}>
+        <Button
+          size="xs"
+          variant="secondary"
+          onClick={() => setCustom(id, { face: (custom.face ?? 0) + 1, look: undefined })}
+        >
           <Codicon name="refresh" /> New face
         </Button>
         <Button
@@ -400,6 +420,7 @@ export function Detail(props: {
           <div className="cs-hero-main">
             <Face
               seed={persona.faceSeed}
+              look={persona.look}
               state={session.state}
               size={104}
               label={`${persona.name}, ${STATE_LABELS[session.state].toLowerCase()}`}

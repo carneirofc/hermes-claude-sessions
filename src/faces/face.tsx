@@ -1,33 +1,9 @@
 /** A character's face, drawn from its traits and moved only by its real state. */
 import type { CSSProperties, ReactNode } from 'react'
 import type { State } from '../states.ts'
+import { line, MOODS, type Mood } from './mood.ts'
+import { characterOf } from './roster.tsx'
 import { SHAPES, type Traits, traitsOf } from './traits.ts'
-
-interface Mood {
-  eyes: 'open' | 'narrow' | 'closed' | 'happy' | 'startled'
-  look: [number, number]
-  /** Brow lift, and tilt towards the nose (positive is stern). */
-  brow: [number, number]
-  mouth: 'smile' | 'flat' | 'open' | 'grit' | 'wavy' | 'slant' | 'tongue' | 'snore'
-}
-
-const MOODS: Record<State, Mood> = {
-  working: { eyes: 'open', look: [0, 2], brow: [0, 8], mouth: 'flat' },
-  reading: { eyes: 'open', look: [0, 3], brow: [2, -4], mouth: 'flat' },
-  editing: { eyes: 'narrow', look: [2, 3], brow: [-1, 14], mouth: 'tongue' },
-  running: { eyes: 'open', look: [3, 0], brow: [4, 0], mouth: 'open' },
-  building: { eyes: 'narrow', look: [0, 1], brow: [-1, 18], mouth: 'grit' },
-  queued: { eyes: 'narrow', look: [-3, -2], brow: [1, -6], mouth: 'slant' },
-  waiting: { eyes: 'startled', look: [0, -1], brow: [6, -10], mouth: 'open' },
-  idle: { eyes: 'open', look: [0, 0], brow: [1, -3], mouth: 'smile' },
-  asleep: { eyes: 'closed', look: [0, 0], brow: [0, -4], mouth: 'snore' },
-  paused: { eyes: 'narrow', look: [0, 0], brow: [0, 0], mouth: 'flat' },
-  error: { eyes: 'startled', look: [0, 2], brow: [4, -20], mouth: 'wavy' },
-  finished: { eyes: 'happy', look: [0, 0], brow: [2, -6], mouth: 'smile' },
-}
-
-const line = (stroke: string, width: number) =>
-  ({ fill: 'none', stroke, strokeWidth: width, strokeLinecap: 'round', strokeLinejoin: 'round' }) as const
 
 function Eye({ t, mood, x, y, scale }: { t: Traits; mood: Mood; x: number; y: number; scale: number }) {
   const { ink, deep, head } = t.palette
@@ -531,17 +507,40 @@ function Token({ state }: { state: State }) {
   }
 }
 
+function Sweat({ x, y }: { x: number; y: number }) {
+  return <path d={`M${x} ${y}q-6 8 0 11q6-3 0-11Z`} fill="#8fd3ff" stroke="#3b86b8" strokeWidth="1.5" />
+}
+
+/** Ice over a roster character, which has no single outline to tint. */
+function Frost() {
+  return (
+    <>
+      <circle cx="50" cy="54" r="37" fill="#bfe6ff" opacity="0.32" />
+      <path
+        d="M22 22h56l-5 14-6-9-7 15-8-14-6 11-7-12-7 14-5-10Z"
+        fill="#eaf8ff"
+        stroke="#8fcbee"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </>
+  )
+}
+
 const LOUD: readonly State[] = ['waiting', 'error', 'paused', 'asleep']
 
 export interface FaceProps {
   seed: string
+  /** A character from the roster to draw instead of the generated face. */
+  look?: string
   state: State
   size: number
   /** Read out when the face stands alone. Next to its name it is decoration. */
   label?: string
 }
 
-export function Face({ seed, state, size, label }: FaceProps) {
+export function Face({ seed, look, state, size, label }: FaceProps) {
+  const character = characterOf(look)
   const t = traitsOf(seed)
   const { head, deep } = t.palette
   const shape = SHAPES[t.shape]
@@ -563,33 +562,36 @@ export function Face({ seed, state, size, label }: FaceProps) {
       {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
     >
       <g className="csf-body">
-        <Behind t={t} />
-        <path d={shape.path} fill={head} stroke={deep} strokeWidth="2.8" strokeLinejoin="round" />
-        {underEyes && extra}
-        <Eyes t={t} mood={mood} y={y} />
-        <Mouth t={t} mood={mood} y={mouth} />
-        {!underEyes && extra}
-        <Above t={t} />
-        <Brows t={t} mood={mood} y={y} />
-        {state === 'paused' && (
+        {character ? (
           <>
-            <path d={shape.path} fill="#bfe6ff" opacity="0.55" />
-            <path
-              d={`M${50 - shape.brim} ${shape.top + 4}h${shape.brim * 2}l-4 13-5-8-5 14-6-13-5 9-5-10-4 7Z`}
-              fill="#eaf8ff"
-              stroke="#8fcbee"
-              strokeWidth="1.5"
-              strokeLinejoin="round"
-            />
+            {character.draw(mood)}
+            {state === 'paused' && <Frost />}
+            {state === 'error' && <Sweat x={20} y={40} />}
           </>
-        )}
-        {state === 'error' && (
-          <path
-            d={`M${50 - shape.half + 5} ${y - 12}q-6 8 0 11q6-3 0-11Z`}
-            fill="#8fd3ff"
-            stroke="#3b86b8"
-            strokeWidth="1.5"
-          />
+        ) : (
+          <>
+            <Behind t={t} />
+            <path d={shape.path} fill={head} stroke={deep} strokeWidth="2.8" strokeLinejoin="round" />
+            {underEyes && extra}
+            <Eyes t={t} mood={mood} y={y} />
+            <Mouth t={t} mood={mood} y={mouth} />
+            {!underEyes && extra}
+            <Above t={t} />
+            <Brows t={t} mood={mood} y={y} />
+            {state === 'paused' && (
+              <>
+                <path d={shape.path} fill="#bfe6ff" opacity="0.55" />
+                <path
+                  d={`M${50 - shape.brim} ${shape.top + 4}h${shape.brim * 2}l-4 13-5-8-5 14-6-13-5 9-5-10-4 7Z`}
+                  fill="#eaf8ff"
+                  stroke="#8fcbee"
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </>
+            )}
+            {state === 'error' && <Sweat x={50 - shape.half + 5} y={y - 12} />}
+          </>
         )}
       </g>
       {(size >= 40 || LOUD.includes(state)) && <Token state={state} />}
