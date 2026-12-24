@@ -104,8 +104,8 @@ test('lines do not repeat until all that fit were shown', () => {
   assert.ok(seen.some((l) => l.includes('12 min')))
 })
 
-test('the roster has eight characters with a name and a role of their own', () => {
-  assert.equal(ROSTER.length, 8)
+test('the roster has twelve characters with a name and a role of their own', () => {
+  assert.equal(ROSTER.length, 12)
   for (const key of ['id', 'name', 'role'] as const) {
     assert.equal(new Set(ROSTER.map((c) => c[key])).size, ROSTER.length, key)
   }

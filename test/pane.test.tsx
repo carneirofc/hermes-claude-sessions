@@ -343,7 +343,7 @@ test('a roster character can be picked, and a new face goes back to a generated 
   await click(/^Change name/)
   const before = face()
   const picker = document.querySelector<HTMLSelectElement>('#cs-look')
-  assert.equal(picker?.options.length, 9)
+  assert.equal(picker?.options.length, 13)
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set?.call(picker, 'marisol')
     picker?.dispatchEvent(new Event('change', { bubbles: true }))
