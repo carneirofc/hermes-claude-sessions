@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Face } from '../src/faces/face.tsx'
+import { ROSTER } from '../src/faces/roster.tsx'
 import { SHAPES, traitsOf } from '../src/faces/traits.ts'
 import { ARCHETYPES } from '../src/persona/archetypes.ts'
 import { LINE_MS, personaOf, quip } from '../src/persona/persona.ts'
@@ -101,4 +102,29 @@ test('lines do not repeat until all that fit were shown', () => {
   const seen = Array.from({ length: total }, (_, i) => quip(id, p, 'working', facts, i * LINE_MS))
   assert.equal(new Set(seen).size, total)
   assert.ok(seen.some((l) => l.includes('12 min')))
+})
+
+test('the roster has eight characters with a name and a role of their own', () => {
+  assert.equal(ROSTER.length, 8)
+  for (const key of ['id', 'name', 'role'] as const) {
+    assert.equal(new Set(ROSTER.map((c) => c[key])).size, ROSTER.length, key)
+  }
+})
+
+test('every roster character has its own expression in every state', () => {
+  for (const { id } of ROSTER) {
+    const bodies = STATES.map((state) =>
+      renderToStaticMarkup(<Face seed="x" look={id} state={state} size={28} />).replace(/class="[^"]*"/g, ''),
+    )
+    assert.equal(new Set(bodies).size, STATES.length, id)
+  }
+})
+
+test('a chosen look replaces only the face, and an unknown one falls back to the generated face', () => {
+  const id = ids[7] as string
+  const chosen = personaOf(id, { look: 'marisol' })
+  assert.equal(chosen.look, 'marisol')
+  assert.equal(chosen.name, personaOf(id).name)
+  assert.equal(chosen.archetype, personaOf(id).archetype)
+  assert.equal(renderToStaticMarkup(<Face seed={id} look="gone" state="idle" size={28} />), face(id))
 })

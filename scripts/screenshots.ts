@@ -108,6 +108,7 @@ interface Shot {
 
 const SHOTS: Shot[] = [
   { name: 'faces', width: 1000, height: 100, query: 'faces', docs: 'light' },
+  { name: 'roster', width: 1100, height: 100, query: 'roster', docs: 'light' },
   { name: 'cast', docs: 'light' },
   { name: 'cast-wide', width: 800, docs: 'dark' },
   { name: 'cast-list', query: `storage=${encodeURIComponent('{"settings":{"layout":"list"}}')}` },
@@ -213,7 +214,7 @@ async function take(shot: Shot, theme: 'light' | 'dark'): Promise<void> {
   await shot.steps?.(p)
   await p.waitForTimeout(150)
   const file = docs ? `${shot.name}.png` : `${shot.name}-${theme}.png`
-  await p.screenshot({ path: join(out, file), fullPage: shot.name === 'faces' })
+  await p.screenshot({ path: join(out, file), fullPage: shot.name === 'faces' || shot.name === 'roster' })
   const overflow = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)
   if (overflow > 0) errors.push(`${overflow}px of sideways overflow`)
   const under = await covered(p)

@@ -39,7 +39,7 @@ export function Quip({ session, persona }: { session: Session; persona: Persona 
 
 export function MiniFace({ session, size = 28 }: { session: Session; size?: number }) {
   const { persona } = useCharacter(session.id)
-  return <Face seed={persona.faceSeed} state={session.state} size={size} />
+  return <Face seed={persona.faceSeed} look={persona.look} state={session.state} size={size} />
 }
 
 export function IconButton(props: {
