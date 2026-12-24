@@ -6,6 +6,7 @@ requires-python = ">=3.11"
 
 [dependency-groups]
 dev = ["fastapi>=0.104,<1", "httpx>=0.27", "pytest>=8", "ruff>=0.12"]
+dast = ["schemathesis>=4.36", "uvicorn>=0.31"]
 
 [tool.uv]
 package = false
@@ -24,3 +25,5 @@ ignore = ["B904"]
 [tool.ruff.lint.per-file-ignores]
 # Plain asserts are how pytest works.
 "tests/*" = ["S101"]
+# It starts the scanners: fixed commands, without a shell.
+"scripts/dast.py" = ["S603", "S607"]

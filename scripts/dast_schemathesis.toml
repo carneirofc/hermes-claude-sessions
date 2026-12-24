@@ -1,0 +1,15 @@
+# What `scripts/dast.py api` checks. Every check of Schemathesis is on unless it is changed here.
+hooks = "scripts/dast_hooks.py"
+continue-on-failure = true
+
+[cache]
+enabled = false
+
+[generation]
+database = "none"
+
+# This route declares 502 for an inbox that takes no messages, and one session of the scan target
+# has such an inbox. Everywhere else, any 5xx fails.
+[[operations]]
+include-name = "POST /api/plugins/claude-sessions/sessions/{session_id}/message"
+checks.not_a_server_error.expected-statuses = ["2xx", "3xx", "4xx", 502]

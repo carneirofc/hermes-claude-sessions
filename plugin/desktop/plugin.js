@@ -48,6 +48,7 @@ function call(path, opts) {
   if (!rest) return Promise.reject(new Error("The plugin is not connected yet"));
   return rest(path, opts);
 }
+var MAX_NAME = 200;
 var V1_STATES = /* @__PURE__ */ new Map([
   ["busy", "working"],
   ["paused", "paused"],
@@ -56,7 +57,6 @@ var V1_STATES = /* @__PURE__ */ new Map([
 function normalise(raw) {
   const fallback = raw.build === "queued" ? "queued" : raw.build === "building" ? "building" : V1_STATES.get(raw.status);
   return {
-    name: "Unnamed session",
     cwd: null,
     status: "unknown",
     since: null,
@@ -75,6 +75,7 @@ function normalise(raw) {
     todos: null,
     subagents: 0,
     ...raw,
+    name: String(raw.name || "Unnamed session").slice(0, MAX_NAME),
     state: isState(raw.state) ? raw.state : fallback ?? "idle"
   };
 }
@@ -3785,6 +3786,7 @@ var pane_default = `.cs-root {
 .cs-body > * {
   flex: 1;
   min-width: 0;
+  overflow-wrap: break-word;
 }
 .cs-side,
 .cs-cast,
@@ -3829,6 +3831,7 @@ var pane_default = `.cs-root {
   padding: 5px var(--cs-gapx);
   color: var(--cs-warn);
   border-bottom: 1px solid var(--ui-stroke-secondary);
+  overflow-wrap: anywhere;
 }
 
 /* The window buttons lie over the top right corner: whichever row comes first leaves it empty and is
@@ -3929,6 +3932,12 @@ var pane_default = `.cs-root {
 .cs-root .cs-chip {
   font-size: 11px;
   color: var(--ui-text-secondary);
+}
+.cs-quick .cs-chip {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cs-chip:hover {
   border-color: var(--ui-stroke-secondary);
@@ -4536,6 +4545,7 @@ var pane_default = `.cs-root {
   gap: 7px;
   padding: 3px 0;
   align-items: baseline;
+  overflow-wrap: anywhere;
 }
 .cs-todo-completed {
   color: var(--ui-text-tertiary);
@@ -4561,6 +4571,7 @@ var pane_default = `.cs-root {
 }
 .cs-agent strong {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .cs-agent-text span {
   overflow: hidden;
@@ -4577,6 +4588,7 @@ var pane_default = `.cs-root {
 /* Composer and broadcast */
 .cs-composer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: none;
   gap: 7px;
   padding: 8px var(--cs-gapx);
@@ -4643,6 +4655,7 @@ var pane_default = `.cs-root {
   display: flex;
   align-items: center;
   gap: 8px;
+  overflow-wrap: anywhere;
 }
 .cs-review blockquote {
   max-height: 20vh;

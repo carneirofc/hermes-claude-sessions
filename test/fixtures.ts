@@ -223,12 +223,15 @@ export const EVENTS: FeedEvent[] = [
   event(10, 1, 'tool', 'Edit  /work/harbour-tools/src/parse_tides.py', true),
 ]
 
-/** Answers like the real backend. Returns the calls it got, so tests can check them. */
-export function fakeRest(overrides: Record<string, unknown> = {}) {
+/**
+ * Answers like the real backend. Returns the calls it got, so tests can check them.
+ * `overrides`: a part of a path, and what to answer or throw there. The first match counts.
+ */
+export function fakeRest(overrides: [part: string, answer: unknown][] = []) {
   const calls: { path: string; method: string; body?: unknown }[] = []
   const rest = async (path: string, opts?: { method?: string; body?: unknown }): Promise<unknown> => {
     calls.push({ path, method: opts?.method ?? 'GET', body: opts?.body })
-    const hit = Object.entries(overrides).find(([key]) => path.includes(key))
+    const hit = overrides.find(([part]) => path.includes(part))
     if (hit) {
       const value = typeof hit[1] === 'function' ? hit[1](path) : hit[1]
       if (value instanceof Error) throw value

@@ -6,48 +6,18 @@
  *
  * Uses the system browser: set CHROMIUM if it is not at /usr/bin/chromium.
  */
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { build } from 'esbuild'
 import { chromium, type Page } from 'playwright-core'
+import { buildPage } from './page.ts'
 
 const root = join(import.meta.dirname, '..')
 const docs = process.argv.includes('--docs')
 const out = join(root, docs ? 'docs' : 'build/shots')
-const page = join(root, 'build/page')
 mkdirSync(out, { recursive: true })
-mkdirSync(page, { recursive: true })
 
-await build({
-  absWorkingDir: root,
-  entryPoints: ['test/page/page.tsx'],
-  outdir: page,
-  bundle: true,
-  format: 'iife',
-  jsx: 'automatic',
-  alias: { '@hermes/plugin-sdk': './test/sdk.tsx' },
-  define: { 'process.env.NODE_ENV': '"production"' },
-  loader: { '.ttf': 'dataurl' },
-  logLevel: 'warning',
-  plugins: [
-    {
-      // The plugin reads its stylesheets as text; the page's own are real CSS.
-      name: 'plugin-css-as-text',
-      setup(b) {
-        b.onLoad({ filter: /src\/.*\.css$/ }, async ({ path }) => {
-          const { readFile } = await import('node:fs/promises')
-          return { contents: await readFile(path, 'utf8'), loader: 'text' }
-        })
-      },
-    },
-  ],
-})
-writeFileSync(
-  join(page, 'index.html'),
-  '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="page.css"><div id="pane"></div><script src="page.js"></script>',
-)
+const page = await buildPage('page')
 
 const first = (p: Page, name: string) => p.getByRole('button', { name: new RegExp(name) }).first()
 const open = (name: string) => async (p: Page) => first(p, `session ${name}`).click()
@@ -210,7 +180,7 @@ async function take(shot: Shot, theme: 'light' | 'dark'): Promise<void> {
   const errors: string[] = []
   p.on('pageerror', (e) => errors.push(e.message))
   p.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-  await p.goto(`${pathToFileURL(join(page, 'index.html'))}?${theme}&${shot.query ?? ''}`)
+  await p.goto(`${page}?${theme}&${shot.query ?? ''}`)
   await shot.steps?.(p)
   await p.waitForTimeout(150)
   const file = docs ? `${shot.name}.png` : `${shot.name}-${theme}.png`

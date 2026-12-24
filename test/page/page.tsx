@@ -9,6 +9,7 @@ import { ROSTER } from '../../src/faces/roster.tsx'
 import plugin from '../../src/index.tsx'
 import { STATE_LABELS, STATES } from '../../src/states.ts'
 import { fakeRest, NOW } from '../fixtures.ts'
+import { hostileRest, PAYLOADS } from '../hostile.ts'
 
 Date.now = () => NOW
 const query = new URLSearchParams(location.search)
@@ -82,9 +83,11 @@ if (query.has('roster')) {
     </div>,
   )
 } else {
-  const { rest } = fakeRest(
-    query.has('refuse') ? { [`${query.get('refuse')}`]: new Error('This session is paused.') } : {},
-  )
+  const payload = PAYLOADS[query.get('hostile') ?? '']
+  const refuse = query.get('refuse')
+  const { rest } = payload
+    ? hostileRest(payload, query.has('broken'))
+    : fakeRest(refuse === null ? [] : [[refuse, new Error('This session is paused.')]])
   const storage = new Map<string, unknown>(Object.entries(JSON.parse(query.get('storage') ?? '{}')))
   plugin.register({
     rest: rest as PluginContext['rest'],

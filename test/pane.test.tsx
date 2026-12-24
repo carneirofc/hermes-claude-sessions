@@ -29,7 +29,7 @@ afterEach(async () => {
 })
 
 async function start(overrides: Record<string, unknown> = {}) {
-  const { rest, calls } = fakeRest(overrides)
+  const { rest, calls } = fakeRest(Object.entries(overrides))
   let render: (() => ReactNode) | undefined
   plugin.register({
     rest: rest as PluginContext['rest'],

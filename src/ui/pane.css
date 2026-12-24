@@ -37,6 +37,7 @@
 .cs-body > * {
   flex: 1;
   min-width: 0;
+  overflow-wrap: break-word;
 }
 .cs-side,
 .cs-cast,
@@ -81,6 +82,7 @@
   padding: 5px var(--cs-gapx);
   color: var(--cs-warn);
   border-bottom: 1px solid var(--ui-stroke-secondary);
+  overflow-wrap: anywhere;
 }
 
 /* The window buttons lie over the top right corner: whichever row comes first leaves it empty and is
@@ -181,6 +183,12 @@
 .cs-root .cs-chip {
   font-size: 11px;
   color: var(--ui-text-secondary);
+}
+.cs-quick .cs-chip {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cs-chip:hover {
   border-color: var(--ui-stroke-secondary);
@@ -788,6 +796,7 @@
   gap: 7px;
   padding: 3px 0;
   align-items: baseline;
+  overflow-wrap: anywhere;
 }
 .cs-todo-completed {
   color: var(--ui-text-tertiary);
@@ -813,6 +822,7 @@
 }
 .cs-agent strong {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .cs-agent-text span {
   overflow: hidden;
@@ -829,6 +839,7 @@
 /* Composer and broadcast */
 .cs-composer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: none;
   gap: 7px;
   padding: 8px var(--cs-gapx);
@@ -895,6 +906,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  overflow-wrap: anywhere;
 }
 .cs-review blockquote {
   max-height: 20vh;

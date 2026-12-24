@@ -1,0 +1,17 @@
+# Rules for the ZAP scan of `scripts/dast.py zap`: rule ID, action, reason, separated by tabs.
+#
+# Only what is ignored is listed. ZAP reports any other alert as a warning, and a warning fails the
+# scan as well, so a new kind of finding never passes unseen.
+#
+# The plugin is a few routes inside Hermes's own server, behind its sign-in. Headers for the whole
+# site, TLS and the sign-in belong to that server. This scan can't judge them, and a plugin must
+# not set them for its own routes only.
+10021	IGNORE	X-Content-Type-Options is missing: a header for the whole site, so for Hermes to set. All answers are JSON.
+40026	IGNORE	DOM XSS drives a browser over pages, and every answer is JSON. scripts/dast_pane.ts covers the pane.
+40018	IGNORE	SQL injection: there is no database.
+40019	IGNORE	SQL injection: there is no database.
+40020	IGNORE	SQL injection: there is no database.
+40021	IGNORE	SQL injection: there is no database.
+40022	IGNORE	SQL injection: there is no database.
+40024	IGNORE	SQL injection: there is no database.
+40027	IGNORE	SQL injection: there is no database.

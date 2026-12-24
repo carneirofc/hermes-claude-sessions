@@ -28,12 +28,15 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 
 ### Changed
 
+- The API schema lists the errors each route answers with.
 - Table rows with missing cells are no longer filled up to the widest row.
 - Tool rows show the short name of an MCP tool, with its server behind it and the full name on hover. More of them say what
   the call is about.
 
 ### Fixed
 
+- A message that was cut in the middle of an emoji can be sent.
+- Very long words and session names no longer push the pane's controls out of view.
 - The desktop's own window buttons no longer cover the pane's buttons when it is docked in the top right corner.
 - Two sessions no longer get the same generated name. The one that was seen later gets another, and keeps it.
 - A folder that only repeats the session's name is not printed a second time.

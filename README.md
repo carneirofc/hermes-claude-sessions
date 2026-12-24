@@ -168,6 +168,16 @@ in Hermes can break the pane without a change here.
 The Security workflow runs CodeQL, zizmor and a check of both lockfiles for known vulnerabilities, on every pull request and
 weekly. Locally: `uvx zizmor .`, `pnpm audit` and `uv audit`.
 
+The dynamic scans attack the plugin over a fake machine, and can't reach your real sessions:
+
+```sh
+uv run --group dast python scripts/dast.py api    # Schemathesis against the backend
+uv run --group dast python scripts/dast.py zap    # OWASP ZAP; needs podman
+node scripts/dast_pane.ts                         # hostile text in every view; needs Chromium
+```
+
+CI runs them when the plugin or the scans change, on `main`, and more deeply every week. Reports go to `build/dast/`.
+
 **To release:** set the version in `package.json`, `pyproject.toml`, `plugin/plugin.yaml` and
 `plugin/dashboard/manifest.json`, run `uv lock`, add the version to the changelog, then push a tag such as `v2.1.0`. A test
 fails if the versions differ.
