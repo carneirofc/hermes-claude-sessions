@@ -84,9 +84,10 @@ if (query.has('roster')) {
   )
 } else {
   const payload = PAYLOADS[query.get('hostile') ?? '']
+  const refuse = query.get('refuse')
   const { rest } = payload
     ? hostileRest(payload, query.has('broken'))
-    : fakeRest(query.has('refuse') ? { [`${query.get('refuse')}`]: new Error('This session is paused.') } : {})
+    : fakeRest(refuse === null ? [] : [[refuse, new Error('This session is paused.')]])
   const storage = new Map<string, unknown>(Object.entries(JSON.parse(query.get('storage') ?? '{}')))
   plugin.register({
     rest: rest as PluginContext['rest'],
