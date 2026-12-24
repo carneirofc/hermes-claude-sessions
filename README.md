@@ -147,8 +147,9 @@ Hermes backend. If that backend is reachable from elsewhere, whoever can sign in
 
 - Transcripts are only read, never written. Claude's Markdown is drawn by the pane itself, as text only: no HTML, no images
   and no links to click.
-- Messages only go to the inbox socket that the session registered, and only if your user owns it and runs the process
-  behind it.
+- Messages only go to the inbox socket that the session registered, and only if that session's own process, run by your
+  user, is listening on it.
+- After a pause, the plugin checks that it froze the session you meant, and undoes it if the unit restarted meanwhile.
 - Session IDs are validated before they are used in a path, links that lead out of Claude's folders are not followed, and
   every read has a size limit.
 - Transcripts are treated as hostile: a broken, huge or deeply nested entry is skipped or cut.
