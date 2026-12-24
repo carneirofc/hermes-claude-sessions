@@ -11,12 +11,14 @@ import json
 import os
 import shutil
 import socket
+import struct
 import sys
 import tempfile
 import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -41,6 +43,18 @@ def load_api(root: Path):
         raise AssertionError("something reached subprocess.run without replacing it")
 
     api.subprocess = type("Fake", (), {"run": staticmethod(no_systemctl), "TimeoutExpired": TimeoutError})
+
+    class Inbox(socket.socket):
+        """Names the fake process behind an inbox. Really, this one process listens on all of them."""
+
+        def getsockopt(self, level, option, *size):
+            raw = super().getsockopt(level, option, *size)
+            if (level, option) == (socket.SOL_SOCKET, socket.SO_PEERCRED):
+                raw = struct.pack("3i", api.listeners[self.getpeername()], *struct.unpack("3i", raw)[1:])
+            return raw
+
+    api.listeners = {}
+    api.socket = SimpleNamespace(**{**vars(socket), "socket": Inbox})
     return api
 
 
@@ -64,6 +78,7 @@ class Machine:
         (proc / "fd").mkdir(parents=True)
         (proc / "fdinfo").mkdir()
         (proc / "stat").write_text(f"{self.pid} (cla ude) " + " ".join(["S"] + ["0"] * 18 + ["77", "0"]))
+        (proc / "status").write_text(f"Name:\tcla ude\nUid:\t{os.getuid()}\t0\t0\t0\n")
         cgroup = f"/user.slice/{unit}"
         (proc / "cgroup").write_text(f"0::{cgroup}\n")
         folder = self.root / "cgroup" / cgroup.strip("/")
@@ -71,6 +86,8 @@ class Machine:
         (folder / "cgroup.events").write_text("populated 1\nfrozen 0\n")
         with (folder / "cgroup.procs").open("a") as f:
             f.write(f"{self.pid}\n")
+        if extra.get("messagingSocketPath"):
+            self.api.listeners.setdefault(extra["messagingSocketPath"], self.pid)  # the first one opened it
         entry = {
             "pid": self.pid,
             "sessionId": session_id,

@@ -1,9 +1,12 @@
 """Listing, states, detail and finished sessions."""
 
+import fcntl
 import json
 import os
+import tempfile
 import time
 import uuid
+from pathlib import Path
 
 import pytest
 from conftest import prompt, result, stamp, text, tool
@@ -184,6 +187,44 @@ def test_build_lock_taken_through_a_helper(machine, client):
     (proc / "fd/9").symlink_to(path)
     (proc / "fdinfo/9").write_text("lock:\t1: FLOCK ADVISORY WRITE\n")
     (machine.root / "proc/locks").write_text(f"1: FLOCK ADVISORY WRITE 99999 00:1f:{os.stat(path).st_ino} 0 EOF\n")
+    assert only(client)["build"] == "building"
+
+
+@pytest.mark.parametrize("folder", [None, Path(__file__).parent], ids=["temp", "checkout"])
+def test_build_lock_is_told_apart_by_its_device(machine, client, folder):
+    """With a real lock and the real /proc, because btrfs gives stat another device than /proc/locks.
+
+    The checkout may be on another file system than the temporary folder.
+    """
+    machine.session()
+    (machine.root / "proc/self").symlink_to("/proc/self")
+    with tempfile.NamedTemporaryFile(dir=folder, prefix=".lock-") as file:
+        fcntl.flock(file, fcntl.LOCK_EX)
+        (machine.root / "settings.json").write_text(json.dumps({"build_lock": file.name}))
+        inode = os.stat(file.name).st_ino
+        real = next(
+            line
+            for line in Path("/proc/locks").read_text().splitlines()
+            if f" {os.getpid()} " in line and f":{inode} " in line
+        )
+        mine = real.replace(f" {os.getpid()} ", f" {machine.pid} ")
+        (machine.root / "proc/locks").write_text(mine + "\n")
+        assert only(client)["build"] == "building"
+        device = mine.split()[5].rsplit(":", 1)[0]
+        (machine.root / "proc/locks").write_text(mine.replace(f" {device}:", " fe:fe:") + "\n")
+        assert only(client)["build"] is None
+
+
+def test_build_lock_on_an_unknown_device_still_counts(machine, client):
+    """Without mount data the inode has to do: a wrong "not building" is worse than a wrong "building"."""
+    path = lock_file(machine)
+    (machine.root / "settings.json").write_text(json.dumps({"build_lock": path}))
+    machine.session()
+    (machine.root / "proc/self").mkdir()
+    (machine.root / "proc/self/mountinfo").write_text("garbage\n")
+    (machine.root / "proc/locks").write_text(
+        f"1: FLOCK ADVISORY WRITE {machine.pid} 00:1f:{os.stat(path).st_ino} 0 EOF\n"
+    )
     assert only(client)["build"] == "building"
 
 

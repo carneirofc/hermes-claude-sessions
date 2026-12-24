@@ -224,22 +224,26 @@ def _settings() -> dict:
 
 
 def _alive(entry: dict) -> bool:
-    """True when the pid still belongs to the process that registered (pids get reused)."""
+    """True when the pid still belongs to the process that registered (pids get reused), and to our user."""
+    proc = PROC / str(entry["pid"])
     try:
-        fields = (PROC / str(entry["pid"]) / "stat").read_text().rsplit(")", 1)[1].split()
-        return fields[19] == str(entry.get("procStart"))
+        started = (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
+        # Not the owner of the folder: that is root for a process that can't be dumped.
+        user = (proc / "status").read_text().split("\nUid:", 1)[1].split()[0]
+        return started == str(entry.get("procStart")) and user == str(UID)
     except (OSError, ValueError, IndexError):
         return False
 
 
 def _registry() -> list[dict]:
+    """The running sessions. Each file is named after its process, so no two can claim the same one."""
     entries = []
     for path in (CLAUDE / "sessions").glob("*.json"):
         entry = _dict(_json_file(path))
         session_id = entry.get("sessionId")
         if not isinstance(session_id, str) or not SESSION_ID.fullmatch(session_id):
             continue
-        if _number(entry.get("pid")) and _alive(entry):
+        if _number(entry.get("pid")) and path.stem == str(entry["pid"]) and _alive(entry):
             entries.append(entry)
     return entries
 
@@ -286,13 +290,38 @@ def _holds_build_lock(cgroup: str, build_lock: Path) -> bool:
     return False
 
 
+def _lock_file(path: Path) -> tuple[str, str]:
+    """(device, inode) of a file as ``/proc/locks`` prints them. The device is "" when it can't be told.
+
+    It is the device of the mounted file system. On btrfs, ``stat`` gives that of the subvolume
+    instead, but mountinfo has the right one. Opening with O_PATH only names the file: it neither
+    reads it nor waits.
+    """
+    fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+    try:
+        inode, device = str(os.fstat(fd).st_ino), ""
+        try:
+            info = (PROC / "self/fdinfo" / str(fd)).read_text()
+            mount = info.split("mnt_id:", 1)[1].split()[0]
+            for line in (PROC / "self/mountinfo").read_text().splitlines():
+                fields = line.split()
+                if fields[0] == mount:
+                    major, minor = fields[2].split(":")
+                    device = f"{int(major):02x}:{int(minor):02x}"
+        except (OSError, ValueError, IndexError):
+            pass
+        return device, inode
+    finally:
+        os.close(fd)
+
+
 def _build_queue(cgroups: list[str]) -> dict[str, str]:
     """Map cgroup -> 'building' or 'queued' for the shared build lock, when one is configured."""
     build_lock = _settings()["build_lock"]
     if build_lock is None:
         return {}
     try:
-        inode = str(build_lock.stat().st_ino)
+        device, inode = _lock_file(build_lock)
         lines = (PROC / "locks").read_text().splitlines()
     except OSError:
         return {}
@@ -301,7 +330,11 @@ def _build_queue(cgroups: list[str]) -> dict[str, str]:
     for line in lines:
         waiting = "->" in line
         parts = line.replace("->", " ").split()
-        if len(parts) < 6 or parts[5].rsplit(":", 1)[-1] != inode:
+        if len(parts) < 6:
+            continue
+        on, _, number = parts[5].rpartition(":")
+        # Without a device the inode has to do: a wrong "not building" is worse than a wrong "building".
+        if number != inode or (device and on != device):
             continue
         held = True
         cgroup = _cgroup(int(parts[4])) if parts[4].isdigit() else ""
@@ -622,6 +655,14 @@ def _find(session_id: str) -> dict:
             if entry["sessionId"] == session_id:
                 return entry
     raise HTTPException(404, "That session is no longer running.")
+
+
+def _target(session_id: str) -> dict:
+    """The session to act on. Reading may go wrong between two that share an ID, but this may not."""
+    entry = _find(session_id)
+    if sum(other["sessionId"] == session_id for other in _registry()) > 1:
+        raise HTTPException(409, "Two running processes claim this session, so it is not clear which one you mean.")
+    return entry
 
 
 def _readable(session_id: str) -> tuple[dict | None, Path | None]:
@@ -982,13 +1023,13 @@ def session_entry(session_id: str, ref: str = Query(pattern=r"^[0-9]{1,15}\.[0-9
         {
             400: "The body is not text at all",
             404: "The session is not running",
-            409: "It is paused, or has no inbox that is safe to write to",
+            409: "It is paused, its ID is claimed twice, or it has no inbox that is safe to write to",
             502: "Its inbox did not take the message",
         }
     ),
 )
 def send_message(session_id: str, note: Note) -> dict:
-    entry = _find(session_id)
+    entry = _target(session_id)
     text = note.text.strip()
     if _frozen(_cgroup(entry["pid"])):
         raise HTTPException(409, "This session is paused. Resume it before sending a message.")
@@ -1017,8 +1058,9 @@ def send_message(session_id: str, note: Note) -> dict:
             conn.settimeout(5)
             conn.connect(str(path))
             # The path may have been replaced since it was checked, so ask who is really listening.
-            _, peer, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-            if peer != UID:
+            # It must be the session itself: the entry may name the inbox of another one.
+            pid, user, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            if (pid, user) != (entry["pid"], UID):
                 raise HTTPException(409, "This session's inbox failed a safety check.")
             conn.sendall(json.dumps(frame).encode() + b"\n")
     except OSError as exc:
@@ -1026,12 +1068,11 @@ def send_message(session_id: str, note: Note) -> dict:
     return {"ok": True, "id": message_id}
 
 
-def _freezer(session_id: str, verb: str) -> dict:
-    entry = _find(session_id)
-    cgroup = _cgroup(entry["pid"])
-    unit = _unit(cgroup)
-    if unit is None:
-        raise HTTPException(409, "This session shares its process group with another app, so it can't be paused.")
+_freezing = threading.Lock()  # one at a time, or undoing one pause could undo another
+
+
+def _systemctl(verb: str, unit: str) -> str | None:
+    """Freeze or thaw a unit. Returns what went wrong, but after a timeout it may still have worked."""
     env = {**os.environ, "XDG_RUNTIME_DIR": str(RUNTIME), "DBUS_SESSION_BUS_ADDRESS": f"unix:path={RUNTIME}/bus"}
     try:
         # No shell, and UNIT_NAME keeps the unit from being an option or a pattern. Where systemctl
@@ -1039,22 +1080,50 @@ def _freezer(session_id: str, verb: str) -> dict:
         command = ["systemctl", "--user", verb, unit]
         done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)  # noqa: S603
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise HTTPException(502, f"systemctl {verb} failed: {exc}") from exc
-    if done.returncode:
-        raise HTTPException(502, done.stderr.strip()[:300] or f"systemctl {verb} failed")
-    return {"ok": True, "paused": _frozen(cgroup)}
+        return f"systemctl {verb} failed: {exc}"
+    return (done.stderr.strip()[:300] or f"systemctl {verb} failed") if done.returncode else None
+
+
+def _freezer(session_id: str, freeze: bool) -> dict:
+    """Pause or resume. systemctl only knows the unit's name, so look afterwards at what it acted on."""
+    with _freezing:
+        entry = _target(session_id)
+        cgroup = _cgroup(entry["pid"])
+        unit = _unit(cgroup)
+        if unit is None:
+            raise HTTPException(409, "This session shares its process group with another app, so it can't be paused.")
+        if freeze and _frozen(cgroup):
+            return {"ok": True, "paused": True}  # not by this call, so it must not be undone either
+        error = _systemctl("freeze" if freeze else "thaw", unit)
+        same = _alive(entry) and _cgroup(entry["pid"]) == cgroup
+        paused = _frozen(cgroup)
+        if same and (error is None or paused == freeze):
+            return {"ok": True, "paused": paused}
+        # Undo a failed pause too: systemd may still be busy with it. A resume is never undone, because
+        # that could stop a process that nobody paused.
+        if freeze:
+            _systemctl("thaw", unit)
+            if _frozen(cgroup):
+                raise HTTPException(502, f"The pause went wrong and could not be undone. {unit} may still be paused.")
+        if not same:
+            raise HTTPException(409, "This session ended or restarted in the meantime.")
+        raise HTTPException(502, error)
 
 
 FREEZER = _problems(
-    {404: "The session is not running", 409: "It shares its unit with another app", 502: "systemctl failed"}
+    {
+        404: "The session is not running",
+        409: "It shares its unit with another app, its ID is claimed twice, or it restarted meanwhile",
+        502: "systemctl failed, or a pause could not be undone",
+    }
 )
 
 
 @router.post("/sessions/{session_id}/pause", responses=FREEZER)
 def pause(session_id: str) -> dict:
-    return _freezer(session_id, "freeze")
+    return _freezer(session_id, freeze=True)
 
 
 @router.post("/sessions/{session_id}/resume", responses=FREEZER)
 def resume(session_id: str) -> dict:
-    return _freezer(session_id, "thaw")
+    return _freezer(session_id, freeze=False)
