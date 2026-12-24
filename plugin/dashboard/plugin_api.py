@@ -1039,12 +1039,11 @@ def send_message(session_id: str, note: Note) -> dict:
     return {"ok": True, "id": message_id}
 
 
-def _freezer(session_id: str, verb: str) -> dict:
-    entry = _target(session_id)
-    cgroup = _cgroup(entry["pid"])
-    unit = _unit(cgroup)
-    if unit is None:
-        raise HTTPException(409, "This session shares its process group with another app, so it can't be paused.")
+_freezing = threading.Lock()  # one at a time, or undoing one pause could undo another
+
+
+def _systemctl(verb: str, unit: str) -> str | None:
+    """Freeze or thaw a unit. Returns what went wrong, but after a timeout it may still have worked."""
     env = {**os.environ, "XDG_RUNTIME_DIR": str(RUNTIME), "DBUS_SESSION_BUS_ADDRESS": f"unix:path={RUNTIME}/bus"}
     try:
         # No shell, and UNIT_NAME keeps the unit from being an option or a pattern. Where systemctl
@@ -1052,26 +1051,50 @@ def _freezer(session_id: str, verb: str) -> dict:
         command = ["systemctl", "--user", verb, unit]
         done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)  # noqa: S603
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise HTTPException(502, f"systemctl {verb} failed: {exc}") from exc
-    if done.returncode:
-        raise HTTPException(502, done.stderr.strip()[:300] or f"systemctl {verb} failed")
-    return {"ok": True, "paused": _frozen(cgroup)}
+        return f"systemctl {verb} failed: {exc}"
+    return (done.stderr.strip()[:300] or f"systemctl {verb} failed") if done.returncode else None
+
+
+def _freezer(session_id: str, freeze: bool) -> dict:
+    """Pause or resume. systemctl only knows the unit's name, so look afterwards at what it acted on."""
+    with _freezing:
+        entry = _target(session_id)
+        cgroup = _cgroup(entry["pid"])
+        unit = _unit(cgroup)
+        if unit is None:
+            raise HTTPException(409, "This session shares its process group with another app, so it can't be paused.")
+        if freeze and _frozen(cgroup):
+            return {"ok": True, "paused": True}  # not by this call, so it must not be undone either
+        error = _systemctl("freeze" if freeze else "thaw", unit)
+        same = _alive(entry) and _cgroup(entry["pid"]) == cgroup
+        paused = _frozen(cgroup)
+        if same and (error is None or paused == freeze):
+            return {"ok": True, "paused": paused}
+        # Undo a failed pause too: systemd may still be busy with it. A resume is never undone, because
+        # that could stop a process that nobody paused.
+        if freeze:
+            _systemctl("thaw", unit)
+            if _frozen(cgroup):
+                raise HTTPException(502, f"The pause went wrong and could not be undone. {unit} may still be paused.")
+        if not same:
+            raise HTTPException(409, "This session ended or restarted in the meantime.")
+        raise HTTPException(502, error)
 
 
 FREEZER = _problems(
     {
         404: "The session is not running",
-        409: "It shares its unit with another app, or its ID is claimed twice",
-        502: "systemctl failed",
+        409: "It shares its unit with another app, its ID is claimed twice, or it restarted meanwhile",
+        502: "systemctl failed, or a pause could not be undone",
     }
 )
 
 
 @router.post("/sessions/{session_id}/pause", responses=FREEZER)
 def pause(session_id: str) -> dict:
-    return _freezer(session_id, "freeze")
+    return _freezer(session_id, freeze=True)
 
 
 @router.post("/sessions/{session_id}/resume", responses=FREEZER)
 def resume(session_id: str) -> dict:
-    return _freezer(session_id, "thaw")
+    return _freezer(session_id, freeze=False)

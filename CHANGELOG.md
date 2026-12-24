@@ -26,6 +26,8 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 - Before a message is sent, the process behind the inbox is checked, not only the path. It must be the session itself.
 - A registry file only counts for the process it is named after, and only if that process is yours, so one session can no
   longer stand in for another. If two running processes claim the same session, it can be read, but not messaged or paused.
+- A pause that hits another process, because the session's unit restarted at that moment, is undone and reported. A pause
+  that fails is undone too, so it can't take effect later.
 - Hostile Markdown can no longer freeze or crash the pane.
 
 ### Changed
