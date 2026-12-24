@@ -46,7 +46,7 @@ def test_the_zip_installs_without_the_repository(root, tmp_path):
         z.extractall(tmp_path / "unpacked")
     (tmp_path / "home").mkdir()
     script = tmp_path / "unpacked" / archive.stem / "install.py"
-    subprocess.run([sys.executable, script, "--hermes-home", tmp_path / "home"], check=True, capture_output=True)
+    subprocess.run([sys.executable, script, "--hermes-home", tmp_path / "home"], check=True, capture_output=True)  # noqa: S603
     assert (tmp_path / "home/desktop-plugins/claude-sessions/plugin.js").read_text() == "the pane"
     assert (tmp_path / "home/plugins/claude-sessions/dashboard/plugin_api.py").is_file()
 

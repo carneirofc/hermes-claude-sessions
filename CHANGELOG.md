@@ -17,8 +17,18 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 - Twelve hand-drawn characters to pick from under "Look" when you edit a character. They show every state like the
   generated faces do. Nobody gets one unless you choose it.
 
+### Security
+
+- One hostile or broken transcript line or registry file can no longer hang the backend, exhaust its memory or hide every
+  session.
+- Links that lead out of Claude's folders are no longer followed, even when they change after the check.
+- Characters that change the text direction are dropped from session names, so a name can't reorder the line it is on.
+- Before a message is sent, the process behind the inbox is checked, not only the path.
+- Hostile Markdown can no longer freeze or crash the pane.
+
 ### Changed
 
+- Table rows with missing cells are no longer filled up to the widest row.
 - Tool rows show the short name of an MCP tool, with its server behind it and the full name on hover. More of them say what
   the call is about.
 

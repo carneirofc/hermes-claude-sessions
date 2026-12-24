@@ -103,6 +103,7 @@ test('a v1 backend still gives usable sessions', () => {
   assert.equal(normalise({ id: 'x', status: 'paused' }).state, 'paused')
   assert.equal(normalise({ id: 'x', status: 'busy', build: 'queued' }).state, 'queued')
   assert.equal(normalise({ id: 'x', status: 'odd', state: 'odd' as never }).state, 'idle')
+  assert.equal(normalise({ id: 'x', status: 'constructor' }).state, 'idle')
   assert.equal(normalise({ id: 'x' }).canMessage, true)
 })
 

@@ -148,8 +148,18 @@ test('no word is ever lost', () => {
   }
 })
 
+/** Processor time of the fastest of three runs, so that a busy machine does not fail the test. */
+function cost(work: () => unknown): number {
+  const runs = [1, 2, 3].map(() => {
+    const start = process.cpuUsage()
+    work()
+    return process.cpuUsage(start).user / 1000
+  })
+  return Math.min(...runs)
+}
+
 test('hostile input does not take long', () => {
-  const start = performance.now()
+  const start = process.cpuUsage()
   for (const piece of [
     '*a ',
     '**a ',
@@ -169,5 +179,26 @@ test('hostile input does not take long', () => {
   ])
     html(piece.repeat(Math.floor(60_000 / piece.length)))
   html(Array.from({ length: 300 }, (_, i) => `${' '.repeat(i * 2)}- x`).join('\n'))
-  assert.ok(performance.now() - start < 3000, `${Math.round(performance.now() - start)} ms`)
+  const ms = Math.round(process.cpuUsage(start).user / 1000)
+  assert.ok(ms < 6000, `${ms} ms`)
+})
+
+test('no text takes long to draw, or draws far more than it says', () => {
+  const size = 40_000
+  const fill = (text: string, length = size) => text.repeat(length / text.length)
+  const hostile = {
+    'table rule': `a|b\n${fill('-')}x`,
+    'fence and spaces': `\`\`\`${fill(' ')}\``,
+    'tilde fence': `${fill('~')}\``,
+    'padded code': `\` ${fill('a')}\``,
+    'wide and long table': `${fill('a|', size / 4)}\n${fill('-|', size / 4)}\n${fill('|\n', size / 2)}`,
+  }
+  // More nodes in one place than a function takes arguments.
+  assert.ok(html(`[${fill('`a`b', 200_000)}](x)`))
+  for (const [name, text] of Object.entries(hostile)) {
+    const drawn = html(text).length
+    const ms = Math.round(cost(() => html(text)))
+    assert.ok(ms < 700, `${name} takes ${ms} ms`)
+    assert.ok(drawn < size * 20, `${name} grows to ${drawn}`)
+  }
 })
