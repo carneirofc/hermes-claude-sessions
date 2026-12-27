@@ -1,6 +1,11 @@
 # Claude Sessions for Hermes Desktop
 
 [![CI](https://github.com/carneirofc/hermes-claude-sessions/actions/workflows/ci.yml/badge.svg)](https://github.com/carneirofc/hermes-claude-sessions/actions/workflows/ci.yml)
+[![Security](https://github.com/carneirofc/hermes-claude-sessions/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/carneirofc/hermes-claude-sessions/actions/workflows/security.yml)
+[![Dynamic scans](https://github.com/carneirofc/hermes-claude-sessions/actions/workflows/dast.yml/badge.svg?branch=main)](https://github.com/carneirofc/hermes-claude-sessions/actions/workflows/dast.yml)
+![python: 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![node: 22.18+](https://img.shields.io/badge/node-22.18%2B-5FA04E?logo=nodedotjs&logoColor=white)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/carneirofc/hermes-claude-sessions/blob/main/LICENSE)
 
 A [Hermes](https://github.com/NousResearch/hermes-agent) Desktop pane that shows the Claude Code sessions running on your
 machine as a cast of characters. Each one has its own face, name and temperament, and its expression follows what the

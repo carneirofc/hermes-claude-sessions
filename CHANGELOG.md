@@ -16,6 +16,7 @@ Follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic V
 - The feed marks where the day changes.
 - Twelve hand-drawn characters to pick from under "Look" when you edit a character. They show every state like the
   generated faces do. Nobody gets one unless you choose it.
+- More badges at the top of the README.
 
 ### Security
 
